@@ -1,3 +1,3 @@
-"""Experiments in allocating trials across a portfolio of scheduling tasks."""
+"""Offline solvers and paired experiments for allocating a limited search budget."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

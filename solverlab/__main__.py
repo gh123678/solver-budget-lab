@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .experiment import BUDGETS, study, trace
-from .workflow import POLICIES
+from .workflow import ALL_POLICIES, POLICIES
 
 
 def main() -> None:
@@ -13,7 +13,13 @@ def main() -> None:
     parser.add_argument("--budget", type=int, choices=range(1, 31), metavar="1..30")
     parser.add_argument("--seeds", type=int, default=20, help="number of paired seeds")
     parser.add_argument("--start", type=int, default=0, help="first seed in the experiment")
-    parser.add_argument("--trace", choices=POLICIES, help="show decisions for the first seed")
+    parser.add_argument("--family", choices=("scheduling", "knapsack"), default="scheduling")
+    parser.add_argument(
+        "--trace", choices=ALL_POLICIES, help="show decisions for the first seed"
+    )
+    parser.add_argument(
+        "--calibrated", action="store_true", help="include the historical policy"
+    )
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--out", type=Path, help="write JSON to a new file")
     output.add_argument("--check", type=Path, help="compare with saved JSON")
@@ -21,7 +27,7 @@ def main() -> None:
     if args.seeds < 1 or args.start < 0:
         parser.error("--seeds must be positive and --start nonnegative")
     if args.trace:
-        result = trace(args.start, args.budget or 15, args.trace)
+        result = trace(args.start, args.budget or 15, args.trace, args.family)
         print("Step  Task   Method      Dev ratio  Decision   Retained")
         for event in result["trials"]:
             decision = "accept" if event["accepted"] else "keep"
@@ -31,7 +37,13 @@ def main() -> None:
                 f"{score:>8}   {decision:<9}  {event['winner']}"
             )
     else:
-        result = study(args.seeds, (args.budget,) if args.budget else BUDGETS, args.start)
+        result = study(
+            args.seeds,
+            (args.budget,) if args.budget else BUDGETS,
+            args.start,
+            problem=args.family,
+            policies=ALL_POLICIES if args.calibrated else POLICIES,
+        )
         print(f"Paired seeds: {args.seeds}    Higher is better")
         print("Budget  Policy        Covered   All tasks   Covered only")
         for row in result["summary"]:

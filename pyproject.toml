@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "solver-budget-lab"
-version = "0.1.0"
-description = "A reproducible study of trial allocation across synthetic scheduling workloads"
+version = "0.2.0"
+description = "Reproducible solver allocation experiments for scheduling and knapsack problems"
 requires-python = ">=3.11"
 readme = "README.md"
 dependencies = []

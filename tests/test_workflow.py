@@ -83,13 +83,37 @@ class AllocationTests(unittest.TestCase):
             events.append(split)
             return original(seed, task, spec, split)
 
-        def select(*args):
-            events.append("select")
-            return run(*args)
+        advance = exp.selections
 
-        with patch.object(exp, "cases", observe), patch.object(exp, "run", select):
+        def select(*args):
+            for snapshot, event in advance(*args):
+                events.append((args[3], event.step))
+                yield snapshot, event
+
+        with patch.object(exp, "cases", observe), patch.object(exp, "selections", select):
             compare(12, (10, 20))
-        self.assertEqual(events, ["dev"] * 10 + ["select"] * 8 + ["test"] * 10)
+        expected = [(p, s) for p in POLICIES for s in range(1, 21)]
+        self.assertEqual(events, ["dev"] * 10 + expected + ["test"] * 10)
+
+    def test_shared_prefixes_equal_uncached_runs(self):
+        from solverlab.experiment import family, freeze
+
+        domain = family("scheduling")
+        budgets = (30, 12, 0, 20, 5, 15)
+        for seed in [0, 7, 19]:
+            dev = domain.draw(seed, domain.profiles(seed), "dev")
+            states = freeze(domain, dev, budgets, POLICIES, ())
+            for budget in budgets:
+                for policy in POLICIES:
+                    self.assertEqual(states[budget, policy], run(dev, budget, policy)[0])
+
+    def test_no_repeated_deterministic_trials_and_no_cross_seed_cache(self):
+        import solverlab.experiment as exp
+
+        with patch.object(exp, "development_score", wraps=exp.development_score) as score:
+            for seed in (3, 7):
+                exp.compare(seed)
+            self.assertEqual(score.call_count, 60)
 
     def test_shared_budget_invariants(self):
         rows = compare(17, (10, 20, 30))

@@ -2,8 +2,8 @@
 
 import random
 from dataclasses import dataclass
-from fractions import Fraction
 from functools import cached_property
+from math import gcd
 
 
 @dataclass(frozen=True)
@@ -47,19 +47,23 @@ def value(case: Bag, choice: tuple[int, ...]) -> int:
     return sum(case.items[i][1] for i in choice)
 
 
-def by_density(case: Bag) -> list[int]:
+def _density_order(items, *, reverse=True) -> list[int]:
     """Sort exactly by value / weight, without creating a Fraction per item.
 
     If W is the largest weight, unequal densities differ by at least 1/W²
     because their cross-product difference is a nonzero integer. Multiplying
     by W² and flooring therefore preserves both strict order and exact ties.
     """
-    scale = max(w for w, _ in case.items) ** 2
+    scale = max(w for w, _ in items) ** 2
     return sorted(
-        range(len(case.items)),
-        key=lambda i: (case.items[i][1] * scale) // case.items[i][0],
-        reverse=True,
+        range(len(items)),
+        key=lambda i: (items[i][1] * scale) // items[i][0],
+        reverse=reverse,
     )
+
+
+def by_density(case: Bag) -> list[int]:
+    return _density_order(case.items)
 
 
 def _fill(case: Bag, order, first: int | None = None) -> tuple[int, tuple[int, ...]]:
@@ -89,19 +93,83 @@ def density(case: Bag) -> tuple[int, ...]:
 
 
 def multi_start(case: Bag) -> tuple[int, ...]:
+    """Reproduce the best forced start, including first-in-order tie breaking.
+
+    At the first item that does not fit, let its density be p / w. A fractional
+    packing takes all denser items and pays that rate for the residual room.
+    Forcing a later item (a, b) into a packing reduces that upper bound by at
+    least a * p / w - b. Compare scaled integers to avoid rounding near ties.
+    """
     order = by_density(case)
-    return max((_fill(case, order, i) for i in order), key=lambda result: result[0])[1]
+    best, winner = _fill(case, order)
+    room, prefix = case.capacity, 0
+    for k in range(len(order)):
+        w, p = case.items[order[k]]
+        if w > room:
+            break
+        prefix += p
+        room -= w
+    else:
+        return winner
+    upper = prefix * w + room * p
+    if upper < (best + 1) * w:
+        return winner
+
+    # Moving a selected item to the front preserves the original greedy set.
+    # Already skipped items have no more room, and selected ones still fit.
+    original = winner
+    for i in order[k:]:
+        a, b = case.items[i]
+        if upper + b * w - a * p < (best + 1) * w or i in original:
+            continue
+        total, choice = _fill(case, order, i)
+        if total > best:
+            best, winner = total, choice
+            if upper < (best + 1) * w:
+                break
+    return winner
 
 
 SOLVERS = {"arrival": in_order, "density": density, "multi_start": multi_start}
 
 
+def _sparse_optimum(capacity, items):
+    """Keep only strictly improving profits as total weight increases."""
+    frontier = {0: 0}
+    for w, p in items:
+        merged = frontier.copy()
+        for weight, profit in frontier.items():
+            load = weight + w
+            if load <= capacity and profit + p > merged.get(load, -1):
+                merged[load] = profit + p
+        frontier = {}
+        best = -1
+        for load in sorted(merged):
+            if merged[load] > best:
+                best = frontier[load] = merged[load]
+    return best
+
+
 def optimum(case: Bag) -> int:
-    """Reverse capacity order prevents using any item more than once."""
-    dp = [0] * (case.capacity + 1)
-    for weight, profit in case.items:
-        for room in range(case.capacity, weight - 1, -1):
-            dp[room] = max(dp[room], dp[room - weight] + profit)
+    """Use dense capacity DP for small cases and Pareto states for wide weights."""
+    capacity, items = case.capacity, case.items
+    if capacity > 100_000:
+        if capacity >= sum(w for w, _ in items):
+            return sum(v for _, v in items)
+        unit = gcd(*(w for w, _ in items))
+        if unit > 1:
+            capacity //= unit
+            items = tuple((w // unit, v) for w, v in items)
+        if capacity > 100_000:
+            return _sparse_optimum(capacity, items)
+
+    # Reverse capacity order prevents using any item more than once.
+    dp = [0] * (capacity + 1)
+    for weight, profit in items:
+        for room in range(capacity, weight - 1, -1):
+            candidate = dp[room - weight] + profit
+            if candidate > dp[room]:
+                dp[room] = candidate
     return dp[-1]
 
 
@@ -128,7 +196,8 @@ def cases(seed: int, task: int, profile: Profile, split: str) -> tuple[Bag, ...]
     for _ in range(size):
         items = [(rng.randint(1, 35), rng.randint(1, 60)) for _ in range(profile.count)]
         if profile.pattern in ("rising", "falling"):
-            items.sort(key=lambda p: Fraction(p[1], p[0]), reverse=profile.pattern == "falling")
+            order = _density_order(items, reverse=profile.pattern == "falling")
+            items = [items[i] for i in order]
         elif profile.pattern == "heavy":
             items.sort(key=lambda p: -p[0])
         elif profile.pattern == "correlated":

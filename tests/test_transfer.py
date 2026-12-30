@@ -20,6 +20,51 @@ def exhaustive(bag):
 
 
 class KnapsackTests(unittest.TestCase):
+    def test_pruned_starts_match_every_forced_start_including_ties(self):
+        rng = random.Random(23918)
+        for n in range(1, 27):
+            for scale in (1, 10**25):
+                for _ in range(10):
+                    items = tuple(
+                        (rng.randint(1, 12) * scale, rng.randint(1, 8) * scale)
+                        for _ in range(n)
+                    )
+                    bag = Bag(rng.randint(12, 12 + 6 * n) * scale, items)
+                    order = sorted(
+                        range(n),
+                        key=lambda i: Fraction(items[i][1], items[i][0]),
+                        reverse=True,
+                    )
+                    choices = []
+                    for first in order:
+                        choice = [first]
+                        room = bag.capacity - items[first][0]
+                        for i in order:
+                            if i != first and items[i][0] <= room:
+                                room -= items[i][0]
+                                choice.append(i)
+                        choices.append(tuple(choice))
+                    expected = max(choices, key=lambda indices: value(bag, indices))
+                    self.assertEqual(multi_start(bag), expected)
+
+    def test_wide_weight_reference_matches_enumeration(self):
+        rng = random.Random(173)
+        unit = 10**25
+        for n in range(1, 10):
+            for offset in (0, 1):
+                items = tuple(
+                    (rng.randint(1, 11) * unit + offset, rng.randint(1, 90)) for _ in range(n)
+                )
+                for limit in (11, 18, 130):
+                    # Some capacities are between multiples of the weight gcd.
+                    bag = Bag(limit * unit + unit // 2, items)
+                    self.assertEqual(optimum(bag), exhaustive(bag))
+
+    def test_density_order_applies_to_both_directions_with_ties(self):
+        items = [(1, 2), (2, 3), (2, 4), (8, 9), (3, 3), (2, 4)]
+        self.assertEqual(knapsack._density_order(items), [0, 2, 5, 1, 3, 4])
+        self.assertEqual(knapsack._density_order(items, reverse=False), [4, 3, 1, 0, 2, 5])
+
     def test_density_preserves_ties_and_arbitrarily_close_fractions(self):
         rng = random.Random(823)
         n = 10**28

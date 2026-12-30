@@ -2,11 +2,11 @@
 
 [Project overview](../README.md)
 
-The current release evaluates predefined Python methods for one synthetic problem family. The scheduler, validator, development trace and holdout experiment are implemented. The following changes are research proposals.
+The current release evaluates local Python functions on scheduling and 0/1 knapsack tasks. The remaining work concerns candidate generation and comparing independent proposers.
 
-## 1. Measure actual work
+## 1. Measure actual work · implemented
 
-Log wall-clock time separately for generating, checking and evaluating a candidate. Compare policies with a time budget as well as a fixed count of trials. Include timeouts, failed trials and the minimum remaining time needed to produce a usable solution.
+The [timing runner](../solverlab/timing.py) measures selection, solver execution, validation and held-out evaluation. It has a cooperative deadline and a configurable reserve. The [recorded example](../results/replay.json) can be checked offline.
 
 **Acceptance test** — A replay can reconstruct both the number of attempts and the elapsed budget for every decision. Repeated timing runs report variation across runs.
 
@@ -16,9 +16,9 @@ Add a proposal interface for an offline generator or an explicitly enabled model
 
 **Acceptance test** — A deliberately oversized program keeps its entry point during a round trip. A worse or invalid successor cannot erase the last validated solution. An unreviewed generated program never runs directly on the host.
 
-## 3. Check transfer
+## 3. Check transfer · implemented
 
-Evaluate on a second independently generated problem family. Specify the test seeds, budget levels and primary metric before running the comparison. Record where a scheduler loses as well as where it wins.
+The [protocol](protocol.md) defines the seeds, budgets and primary comparison. The [paired results](../results/transfer.json) include wins, ties and losses for both families.
 
 **Acceptance test** — The scheduling policy never sees the holdout inputs, exact references or scores during development. The report distinguishes coverage, quality on covered tasks, compute cost and total performance.
 

@@ -103,7 +103,7 @@ def main():
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("x", encoding="utf-8", newline="\n") as f:
-            json.dump(data, f, allow_nan=False, separators=(",", ":"))
+            json.dump(data, f, allow_nan=False, indent=2)
             f.write("\n")
     if args.check:
         if json.loads(args.check.read_bytes()) != data:

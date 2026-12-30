@@ -1,10 +1,10 @@
 # Solver Budget Lab
 
-[English](README.md) · [实验方案](docs/experiment.md) · [逐组结果](results/replication.json)
+[English](README.md) · [原实验](docs/experiment.md) · [迁移检验方案](docs/protocol.md) · [实验数据](results/)
 
 **手上有 10 道任务、15 次尝试机会，下一次应该给谁？**
 
-这个仓库把优化 Agent 中的一个决策单独拿出来做实验。系统先选任务，再用下一个算法生成排程，检查每项工作是否恰好分配到一台机器。只有通过检查且开发集得分更高的方法才能替换当前最佳方案。评测阶段另用一批工作负载。
+这个仓库研究优化 Agent 如何分配有限的尝试次数和运行时间。系统先选任务，再运行候选算法，逐项检查解的可行性。只有通过检查且开发集得分更高的方法才能替换当前最佳方案。排程和 0/1 背包分别用独立样例评测。
 
 ![对照轮询策略，15 次预算时自适应策略领先约 2.45 个百分点，20 次时低约 0.15 个百分点](results/comparison.svg)
 
@@ -24,7 +24,19 @@ python -m unittest discover -s tests -v
 python -m solverlab --start 20 --seeds 80 --check results/replication.json
 ```
 
-## 四种策略
+## 背包、计时和回放
+
+```bash
+python -m solverlab --family knapsack --budget 15 --calibrated
+python -m solverlab.transfer --check results/transfer.json
+python -m solverlab.controls --check results/order.json
+python -m solverlab.timing --family knapsack --budget-us 400 --out runs/clock.json
+python -m solverlab.timing --replay runs/clock.json
+```
+
+固定次数实验会复用同一种子下的确定性计算。计时模式逐次实跑，从分配候选到检查完开发样例都计时。单个函数可能晚于时限返回，逾时结果不能替换已验证的版本。可用 `--reserve-us` 指定剩余时间低于多少微秒就不再启动新候选。准备阶段与留出集评分单独计时。回放核对决策与得分，实际速度取决于机器和负载。输出文件需要使用新名称。
+
+## 原排程实验的四种策略
 
 | 策略 | 怎么分配尝试 | 15 次 | 20 次 |
 | --- | --- | ---: | ---: |
@@ -39,6 +51,6 @@ python -m solverlab --start 20 --seeds 80 --check results/replication.json
 
 ## 这个项目能说明什么
 
-它展示了如何分配尝试、保留有效版本、隔离开发和评测数据，以及检查一个结论在新随机种子下是否成立。三种候选算法都是本地 Python 函数。当前版本没有调用大模型，也没有实现多智能体协作。实验没有控制各方法的实际计算时间，不能用这些结果预测比赛得分或模型费用。
+它展示了如何分配尝试、保留有效版本、隔离开发和评测数据，以及检查一个结论在新随机种子下是否成立。两类问题各用三种本地 Python 算法。项目没有调用大模型，也没有实现多智能体协作。所有算例均为合成数据，不能据此预测比赛得分或模型费用。
 
 代码和文档在 AI 编程工具辅助下完成。参见[选择逻辑](solverlab/workflow.py)、[精确解核验](tests/test_scheduling.py)和[下一阶段计划](docs/roadmap.md)。

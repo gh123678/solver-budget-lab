@@ -1,0 +1,764 @@
+[
+  {
+    "version": "0.2.0",
+    "python": "3.13.9",
+    "family": "scheduling",
+    "start": 4000,
+    "seeds": 40,
+    "repeats": 5,
+    "budget_ns": 400000,
+    "reserve_ns": 0,
+    "summary": [
+      {
+        "strategy": "round_robin",
+        "quality_median": 0.9502284841354488,
+        "quality_range": [
+          0.9484063238854107,
+          0.9514743482795949
+        ],
+        "quality_by_repeat": [
+          0.9514743482795949,
+          0.9484063238854107,
+          0.9510102080289979,
+          0.9502284841354488,
+          0.948554870159245
+        ],
+        "mean_covered_quality": 0.950870138769387,
+        "mean_covered": 9.99,
+        "mean_attempts": 16.68,
+        "median_elapsed_ns": 404100.0,
+        "max_overrun_ns": 95600,
+        "median_solver_ns": 198550.0,
+        "median_validation_ns": 82900.0,
+        "deadline_rejections": 164
+      },
+      {
+        "strategy": "adaptive",
+        "quality_median": 0.9657587416630472,
+        "quality_range": [
+          0.9625729369279117,
+          0.9664226353112199
+        ],
+        "quality_by_repeat": [
+          0.9651154370372147,
+          0.965802562205068,
+          0.9625729369279117,
+          0.9664226353112199,
+          0.9657587416630472
+        ],
+        "mean_covered_quality": 0.9655884498603007,
+        "mean_covered": 9.995,
+        "mean_attempts": 16.31,
+        "median_elapsed_ns": 404700.0,
+        "max_overrun_ns": 52500,
+        "median_solver_ns": 199800.0,
+        "median_validation_ns": 80600.0,
+        "deadline_rejections": 179
+      },
+      {
+        "strategy": "layered",
+        "quality_median": 0.9674080241927902,
+        "quality_range": [
+          0.9666534337720449,
+          0.9710995756184282
+        ],
+        "quality_by_repeat": [
+          0.9689093234958011,
+          0.9666534337720449,
+          0.9674035295738379,
+          0.9710995756184282,
+          0.9674080241927902
+        ],
+        "mean_covered_quality": 0.9682947773305804,
+        "mean_covered": 10.0,
+        "mean_attempts": 16.655,
+        "median_elapsed_ns": 404150.0,
+        "max_overrun_ns": 15500,
+        "median_solver_ns": 197850.0,
+        "median_validation_ns": 82250.0,
+        "deadline_rejections": 169
+      },
+      {
+        "strategy": "sorted_first",
+        "quality_median": 0.9819386389815625,
+        "quality_range": [
+          0.9746065995735875,
+          0.9844649414913234
+        ],
+        "quality_by_repeat": [
+          0.9844649414913234,
+          0.9795430908467422,
+          0.9819386389815625,
+          0.9820225886195232,
+          0.9746065995735875
+        ],
+        "mean_covered_quality": 0.9844443312302695,
+        "mean_covered": 9.96,
+        "mean_attempts": 12.44,
+        "median_elapsed_ns": 410450.0,
+        "max_overrun_ns": 102100,
+        "median_solver_ns": 257150.0,
+        "median_validation_ns": 61000.0,
+        "deadline_rejections": 192
+      },
+      {
+        "strategy": "search_first",
+        "quality_median": 0.5306634783008574,
+        "quality_range": [
+          0.5207396129412771,
+          0.545643524050775
+        ],
+        "quality_by_repeat": [
+          0.5257602261287678,
+          0.5207396129412771,
+          0.5332557010626678,
+          0.5306634783008574,
+          0.545643524050775
+        ],
+        "mean_covered_quality": 0.9966202008933189,
+        "mean_covered": 5.33,
+        "mean_attempts": 6.28,
+        "median_elapsed_ns": 410050.0,
+        "max_overrun_ns": 179900,
+        "median_solver_ns": 332650.0,
+        "median_validation_ns": 31350.0,
+        "deadline_rejections": 190
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "python": "3.13.9",
+    "family": "scheduling",
+    "start": 4000,
+    "seeds": 40,
+    "repeats": 5,
+    "budget_ns": 1000000,
+    "reserve_ns": 0,
+    "summary": [
+      {
+        "strategy": "round_robin",
+        "quality_median": 0.9918918230112291,
+        "quality_range": [
+          0.9913140242745913,
+          0.9920363589748232
+        ],
+        "quality_by_repeat": [
+          0.9913140242745913,
+          0.9918918230112291,
+          0.991674059952329,
+          0.9918995862438056,
+          0.9920363589748232
+        ],
+        "mean_covered_quality": 0.9917631704913557,
+        "mean_covered": 10.0,
+        "mean_attempts": 28.015,
+        "median_elapsed_ns": 1009250.0,
+        "max_overrun_ns": 44800,
+        "median_solver_ns": 666100.0,
+        "median_validation_ns": 138650.0,
+        "deadline_rejections": 179
+      },
+      {
+        "strategy": "adaptive",
+        "quality_median": 0.9920762460167118,
+        "quality_range": [
+          0.9918060762139527,
+          0.992307213962364
+        ],
+        "quality_by_repeat": [
+          0.9918060762139527,
+          0.992307213962364,
+          0.9918872000749783,
+          0.9922274832732552,
+          0.9920762460167118
+        ],
+        "mean_covered_quality": 0.9920608439082524,
+        "mean_covered": 10.0,
+        "mean_attempts": 27.055,
+        "median_elapsed_ns": 1007150.0,
+        "max_overrun_ns": 32500,
+        "median_solver_ns": 668250.0,
+        "median_validation_ns": 134650.0,
+        "deadline_rejections": 181
+      },
+      {
+        "strategy": "layered",
+        "quality_median": 0.9922180976751968,
+        "quality_range": [
+          0.992195575389957,
+          0.9926140101491212
+        ],
+        "quality_by_repeat": [
+          0.992195575389957,
+          0.9921988470119775,
+          0.9926140101491212,
+          0.9923837914798138,
+          0.9922180976751968
+        ],
+        "mean_covered_quality": 0.9923220643412133,
+        "mean_covered": 10.0,
+        "mean_attempts": 27.155,
+        "median_elapsed_ns": 1007650.0,
+        "max_overrun_ns": 57800,
+        "median_solver_ns": 667750.0,
+        "median_validation_ns": 134500.0,
+        "deadline_rejections": 186
+      },
+      {
+        "strategy": "sorted_first",
+        "quality_median": 0.9954286369516689,
+        "quality_range": [
+          0.9950241816513634,
+          0.9955574397209068
+        ],
+        "quality_by_repeat": [
+          0.9950241816513634,
+          0.9952976172337202,
+          0.9954286369516689,
+          0.995472001530479,
+          0.9955574397209068
+        ],
+        "mean_covered_quality": 0.9953559754176277,
+        "mean_covered": 10.0,
+        "mean_attempts": 23.365,
+        "median_elapsed_ns": 1004200.0,
+        "max_overrun_ns": 187800,
+        "median_solver_ns": 709400.0,
+        "median_validation_ns": 119100.0,
+        "deadline_rejections": 176
+      },
+      {
+        "strategy": "search_first",
+        "quality_median": 0.996648718121462,
+        "quality_range": [
+          0.996648718121462,
+          0.996648718121462
+        ],
+        "quality_by_repeat": [
+          0.996648718121462,
+          0.996648718121462,
+          0.996648718121462,
+          0.996648718121462,
+          0.996648718121462
+        ],
+        "mean_covered_quality": 0.9966487181214622,
+        "mean_covered": 10.0,
+        "mean_attempts": 23.52,
+        "median_elapsed_ns": 1004300.0,
+        "max_overrun_ns": 120700,
+        "median_solver_ns": 714350.0,
+        "median_validation_ns": 121150.0,
+        "deadline_rejections": 179
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "python": "3.13.9",
+    "family": "scheduling",
+    "start": 4000,
+    "seeds": 40,
+    "repeats": 5,
+    "budget_ns": 2500000,
+    "reserve_ns": 0,
+    "summary": [
+      {
+        "strategy": "round_robin",
+        "quality_median": 0.995611192982623,
+        "quality_range": [
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "quality_by_repeat": [
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "mean_covered_quality": 0.995611192982623,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1141600.0,
+        "max_overrun_ns": 0,
+        "median_solver_ns": 773450.0,
+        "median_validation_ns": 150200.0,
+        "deadline_rejections": 0
+      },
+      {
+        "strategy": "adaptive",
+        "quality_median": 0.995611192982623,
+        "quality_range": [
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "quality_by_repeat": [
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "mean_covered_quality": 0.995611192982623,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1154100.0,
+        "max_overrun_ns": 0,
+        "median_solver_ns": 776450.0,
+        "median_validation_ns": 150500.0,
+        "deadline_rejections": 0
+      },
+      {
+        "strategy": "layered",
+        "quality_median": 0.995611192982623,
+        "quality_range": [
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "quality_by_repeat": [
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "mean_covered_quality": 0.995611192982623,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1145350.0,
+        "max_overrun_ns": 0,
+        "median_solver_ns": 771050.0,
+        "median_validation_ns": 150550.0,
+        "deadline_rejections": 0
+      },
+      {
+        "strategy": "sorted_first",
+        "quality_median": 0.995611192982623,
+        "quality_range": [
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "quality_by_repeat": [
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623,
+          0.995611192982623
+        ],
+        "mean_covered_quality": 0.995611192982623,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1142800.0,
+        "max_overrun_ns": 0,
+        "median_solver_ns": 779550.0,
+        "median_validation_ns": 150200.0,
+        "deadline_rejections": 0
+      },
+      {
+        "strategy": "search_first",
+        "quality_median": 0.996648718121462,
+        "quality_range": [
+          0.996648718121462,
+          0.996648718121462
+        ],
+        "quality_by_repeat": [
+          0.996648718121462,
+          0.996648718121462,
+          0.996648718121462,
+          0.996648718121462,
+          0.996648718121462
+        ],
+        "mean_covered_quality": 0.9966487181214622,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1134850.0,
+        "max_overrun_ns": 0,
+        "median_solver_ns": 776250.0,
+        "median_validation_ns": 150150.0,
+        "deadline_rejections": 0
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "python": "3.13.9",
+    "family": "knapsack",
+    "start": 4000,
+    "seeds": 40,
+    "repeats": 5,
+    "budget_ns": 400000,
+    "reserve_ns": 0,
+    "summary": [
+      {
+        "strategy": "round_robin",
+        "quality_median": 0.8197608656092192,
+        "quality_range": [
+          0.8035819166072484,
+          0.82509197029329
+        ],
+        "quality_by_repeat": [
+          0.8035819166072484,
+          0.82509197029329,
+          0.8187429965121004,
+          0.8242247378014508,
+          0.8197608656092192
+        ],
+        "mean_covered_quality": 0.8186162126577453,
+        "mean_covered": 9.995,
+        "mean_attempts": 15.93,
+        "median_elapsed_ns": 404950.0,
+        "max_overrun_ns": 37400,
+        "median_solver_ns": 170050.0,
+        "median_validation_ns": 119100.0,
+        "deadline_rejections": 178
+      },
+      {
+        "strategy": "adaptive",
+        "quality_median": 0.9184146902776466,
+        "quality_range": [
+          0.9108495527893158,
+          0.9247790616104021
+        ],
+        "quality_by_repeat": [
+          0.9108495527893158,
+          0.9184146902776466,
+          0.9247790616104021,
+          0.9133807711117955,
+          0.9214899239028715
+        ],
+        "mean_covered_quality": 0.9177827999384063,
+        "mean_covered": 10.0,
+        "mean_attempts": 15.62,
+        "median_elapsed_ns": 405200.0,
+        "max_overrun_ns": 68500,
+        "median_solver_ns": 169650.0,
+        "median_validation_ns": 118500.0,
+        "deadline_rejections": 190
+      },
+      {
+        "strategy": "layered",
+        "quality_median": 0.9113678419373354,
+        "quality_range": [
+          0.9067667123688901,
+          0.9303073846449668
+        ],
+        "quality_by_repeat": [
+          0.9113678419373354,
+          0.9097816006501471,
+          0.9177597432465602,
+          0.9067667123688901,
+          0.9303073846449668
+        ],
+        "mean_covered_quality": 0.9155323718626636,
+        "mean_covered": 9.995,
+        "mean_attempts": 15.59,
+        "median_elapsed_ns": 405100.0,
+        "max_overrun_ns": 73700,
+        "median_solver_ns": 169900.0,
+        "median_validation_ns": 118800.0,
+        "deadline_rejections": 191
+      },
+      {
+        "strategy": "sorted_first",
+        "quality_median": 0.9472105814274604,
+        "quality_range": [
+          0.9370037835720593,
+          0.9738903507817153
+        ],
+        "quality_by_repeat": [
+          0.9493368497206619,
+          0.9738903507817153,
+          0.9472105814274604,
+          0.9370037835720593,
+          0.9445416214159497
+        ],
+        "mean_covered_quality": 0.9764257429599978,
+        "mean_covered": 9.685,
+        "mean_attempts": 10.66,
+        "median_elapsed_ns": 410500.0,
+        "max_overrun_ns": 49900,
+        "median_solver_ns": 247350.0,
+        "median_validation_ns": 87200.0,
+        "deadline_rejections": 195
+      },
+      {
+        "strategy": "search_first",
+        "quality_median": 0.33554526546607705,
+        "quality_range": [
+          0.3256969380118632,
+          0.3455681578840962
+        ],
+        "quality_by_repeat": [
+          0.3256969380118632,
+          0.3455681578840962,
+          0.3405407158344313,
+          0.33064945163703774,
+          0.33554526546607705
+        ],
+        "mean_covered_quality": 0.9944928859064578,
+        "mean_covered": 3.375,
+        "mean_attempts": 4.285,
+        "median_elapsed_ns": 410650.0,
+        "max_overrun_ns": 233700,
+        "median_solver_ns": 347700.0,
+        "median_validation_ns": 32900.0,
+        "deadline_rejections": 182
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "python": "3.13.9",
+    "family": "knapsack",
+    "start": 4000,
+    "seeds": 40,
+    "repeats": 5,
+    "budget_ns": 1000000,
+    "reserve_ns": 0,
+    "summary": [
+      {
+        "strategy": "round_robin",
+        "quality_median": 0.9861129549433821,
+        "quality_range": [
+          0.9859641892164005,
+          0.9862653604630912
+        ],
+        "quality_by_repeat": [
+          0.986066196385196,
+          0.9859641892164005,
+          0.9861129549433821,
+          0.9862653604630912,
+          0.9862064527778474
+        ],
+        "mean_covered_quality": 0.9861230307571834,
+        "mean_covered": 10.0,
+        "mean_attempts": 24.85,
+        "median_elapsed_ns": 1012450.0,
+        "max_overrun_ns": 40400,
+        "median_solver_ns": 638500.0,
+        "median_validation_ns": 192700.0,
+        "deadline_rejections": 196
+      },
+      {
+        "strategy": "adaptive",
+        "quality_median": 0.9905958637834209,
+        "quality_range": [
+          0.9904821688269116,
+          0.9906682073630428
+        ],
+        "quality_by_repeat": [
+          0.9905958637834209,
+          0.9904821688269116,
+          0.9906682073630428,
+          0.9905754850826722,
+          0.990627225111
+        ],
+        "mean_covered_quality": 0.9905897900334095,
+        "mean_covered": 10.0,
+        "mean_attempts": 25.455,
+        "median_elapsed_ns": 1013100.0,
+        "max_overrun_ns": 58300,
+        "median_solver_ns": 630050.0,
+        "median_validation_ns": 190750.0,
+        "deadline_rejections": 194
+      },
+      {
+        "strategy": "layered",
+        "quality_median": 0.989984671444903,
+        "quality_range": [
+          0.9896863741715155,
+          0.9903584680038137
+        ],
+        "quality_by_repeat": [
+          0.9901756275275536,
+          0.9897298628696817,
+          0.9903584680038137,
+          0.989984671444903,
+          0.9896863741715155
+        ],
+        "mean_covered_quality": 0.9899870008034933,
+        "mean_covered": 10.0,
+        "mean_attempts": 25.795,
+        "median_elapsed_ns": 1011950.0,
+        "max_overrun_ns": 38200,
+        "median_solver_ns": 622950.0,
+        "median_validation_ns": 195900.0,
+        "deadline_rejections": 192
+      },
+      {
+        "strategy": "sorted_first",
+        "quality_median": 0.9884311294722142,
+        "quality_range": [
+          0.9881884060897697,
+          0.9886269198090304
+        ],
+        "quality_by_repeat": [
+          0.9884311294722142,
+          0.9884142847217412,
+          0.9885856342144084,
+          0.9886269198090304,
+          0.9881884060897697
+        ],
+        "mean_covered_quality": 0.9884492748614327,
+        "mean_covered": 10.0,
+        "mean_attempts": 16.805,
+        "median_elapsed_ns": 1012100.0,
+        "max_overrun_ns": 54800,
+        "median_solver_ns": 754600.0,
+        "median_validation_ns": 137100.0,
+        "deadline_rejections": 196
+      },
+      {
+        "strategy": "search_first",
+        "quality_median": 0.9479536636342021,
+        "quality_range": [
+          0.9429372233698583,
+          0.9678232950147855
+        ],
+        "quality_by_repeat": [
+          0.9454454487497506,
+          0.9429372233698583,
+          0.9529406494142998,
+          0.9678232950147855,
+          0.9479536636342021
+        ],
+        "mean_covered_quality": 0.9952155641062,
+        "mean_covered": 9.56,
+        "mean_attempts": 10.53,
+        "median_elapsed_ns": 1005850.0,
+        "max_overrun_ns": 52800,
+        "median_solver_ns": 846900.0,
+        "median_validation_ns": 84800.0,
+        "deadline_rejections": 191
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "python": "3.13.9",
+    "family": "knapsack",
+    "start": 4000,
+    "seeds": 40,
+    "repeats": 5,
+    "budget_ns": 2500000,
+    "reserve_ns": 0,
+    "summary": [
+      {
+        "strategy": "round_robin",
+        "quality_median": 0.9935670336039871,
+        "quality_range": [
+          0.9935670336039871,
+          0.9935670336039871
+        ],
+        "quality_by_repeat": [
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871
+        ],
+        "mean_covered_quality": 0.9935670336039872,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1566450.0,
+        "max_overrun_ns": 32900,
+        "median_solver_ns": 1106350.0,
+        "median_validation_ns": 240600.0,
+        "deadline_rejections": 1
+      },
+      {
+        "strategy": "adaptive",
+        "quality_median": 0.9935670336039871,
+        "quality_range": [
+          0.9935463386981178,
+          0.9935670336039871
+        ],
+        "quality_by_repeat": [
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935463386981178,
+          0.9935463386981178
+        ],
+        "mean_covered_quality": 0.9935587556416395,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1575950.0,
+        "max_overrun_ns": 42200,
+        "median_solver_ns": 1109000.0,
+        "median_validation_ns": 241450.0,
+        "deadline_rejections": 2
+      },
+      {
+        "strategy": "layered",
+        "quality_median": 0.9935670336039871,
+        "quality_range": [
+          0.9935463386981178,
+          0.9935670336039871
+        ],
+        "quality_by_repeat": [
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935463386981178,
+          0.9935670336039871
+        ],
+        "mean_covered_quality": 0.9935628946228134,
+        "mean_covered": 10.0,
+        "mean_attempts": 30.0,
+        "median_elapsed_ns": 1569650.0,
+        "max_overrun_ns": 19900,
+        "median_solver_ns": 1107650.0,
+        "median_validation_ns": 240600.0,
+        "deadline_rejections": 1
+      },
+      {
+        "strategy": "sorted_first",
+        "quality_median": 0.9935670336039871,
+        "quality_range": [
+          0.9935670336039871,
+          0.9935670336039871
+        ],
+        "quality_by_repeat": [
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871,
+          0.9935670336039871
+        ],
+        "mean_covered_quality": 0.9935670336039872,
+        "mean_covered": 10.0,
+        "mean_attempts": 29.98,
+        "median_elapsed_ns": 1556050.0,
+        "max_overrun_ns": 5500,
+        "median_solver_ns": 1104700.0,
+        "median_validation_ns": 241000.0,
+        "deadline_rejections": 1
+      },
+      {
+        "strategy": "search_first",
+        "quality_median": 0.9951870743934907,
+        "quality_range": [
+          0.9951870743934907,
+          0.9951870743934907
+        ],
+        "quality_by_repeat": [
+          0.9951870743934907,
+          0.9951870743934907,
+          0.9951870743934907,
+          0.9951870743934907,
+          0.9951870743934907
+        ],
+        "mean_covered_quality": 0.9951870743934909,
+        "mean_covered": 10.0,
+        "mean_attempts": 29.98,
+        "median_elapsed_ns": 1550650.0,
+        "max_overrun_ns": 2700,
+        "median_solver_ns": 1105300.0,
+        "median_validation_ns": 241350.0,
+        "deadline_rejections": 0
+      }
+    ]
+  }
+]

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="470" viewBox="0 0 980 470" role="img" aria-labelledby="title desc">
+<title id="title">Knapsack performance under two budget rules</title>
+<desc id="desc">Round robin scores 82.01 with fifteen trials and 81.98 with a 0.4 millisecond limit. Weakest first scores 93.33 with fifteen trials and 91.84 with a 0.4 millisecond limit. Layered scores 93.33 with fifteen trials and 91.14 with a 0.4 millisecond limit. Density first scores 98.77 with fifteen trials and 94.72 with a 0.4 millisecond limit. Search first scores 99.51 with fifteen trials and 33.55 with a 0.4 millisecond limit.</desc>
+<rect width="980" height="470" rx="16" fill="#102637"/>
+<g font-family="system-ui, sans-serif">
+<text x="36" y="48" fill="#f7fbff" font-size="29" font-weight="700" text-anchor="start">Which strategy leads when the budget changes?</text>
+<text x="36" y="80" fill="#c3d6e2" font-size="17" font-weight="450" text-anchor="start">0/1 knapsack    /    Held-out quality out of 100    /    Uncovered tasks score zero</text>
+<text x="36" y="138" fill="#c3d6e2" font-size="13" font-weight="700" text-anchor="start">STRATEGY</text>
+<text x="240" y="139" fill="#7ce4c4" font-size="21" font-weight="680" text-anchor="start">15 trials</text>
+<text x="610" y="139" fill="#ffc17d" font-size="21" font-weight="680" text-anchor="start">0.4 ms per run</text>
+<path d="M36 158H944 M36 390H944" stroke="#395364"/>
+<text x="36" y="193" fill="#f7fbff" font-size="18" font-weight="540" text-anchor="start">Round robin</text>
+<rect x="240" y="180" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="240" y="180" width="195.19" height="14" rx="4" fill="#90aabb"/>
+<text x="562" y="193" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">82.01</text>
+<rect x="610" y="180" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="610" y="180" width="195.10" height="14" rx="4" fill="#90aabb"/>
+<text x="932" y="193" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">81.98</text>
+<text x="36" y="238" fill="#f7fbff" font-size="18" font-weight="540" text-anchor="start">Weakest first</text>
+<rect x="240" y="225" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="240" y="225" width="222.14" height="14" rx="4" fill="#90aabb"/>
+<text x="562" y="238" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">93.33</text>
+<rect x="610" y="225" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="610" y="225" width="218.58" height="14" rx="4" fill="#90aabb"/>
+<text x="932" y="238" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">91.84</text>
+<text x="36" y="283" fill="#f7fbff" font-size="18" font-weight="540" text-anchor="start">Layered</text>
+<rect x="240" y="270" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="240" y="270" width="222.14" height="14" rx="4" fill="#90aabb"/>
+<text x="562" y="283" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">93.33</text>
+<rect x="610" y="270" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="610" y="270" width="216.91" height="14" rx="4" fill="#90aabb"/>
+<text x="932" y="283" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">91.14</text>
+<text x="36" y="328" fill="#f7fbff" font-size="18" font-weight="540" text-anchor="start">Density first</text>
+<rect x="240" y="315" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="240" y="315" width="235.07" height="14" rx="4" fill="#90aabb"/>
+<text x="562" y="328" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">98.77</text>
+<rect x="610" y="315" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="610" y="315" width="225.44" height="14" rx="4" fill="#ffc17d"/>
+<text x="932" y="328" fill="#ffc17d" font-size="18" font-weight="720" text-anchor="end">94.72</text>
+<text x="36" y="373" fill="#f7fbff" font-size="18" font-weight="540" text-anchor="start">Search first</text>
+<rect x="240" y="360" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="240" y="360" width="236.84" height="14" rx="4" fill="#7ce4c4"/>
+<text x="562" y="373" fill="#7ce4c4" font-size="18" font-weight="720" text-anchor="end">99.51</text>
+<rect x="610" y="360" width="238" height="14" rx="4" fill="#274455"/>
+<rect x="610" y="360" width="79.86" height="14" rx="4" fill="#90aabb"/>
+<text x="932" y="373" fill="#f7fbff" font-size="18" font-weight="480" text-anchor="end">33.55</text>
+<text x="36" y="422" fill="#c3d6e2" font-size="15" font-weight="450" text-anchor="start">Trials use means over 100 seeds. Timed scores use the median of 5 repeats over 40 other seeds.</text>
+<text x="36" y="447" fill="#c3d6e2" font-size="15" font-weight="450" text-anchor="start">The leading strategy in each column is highlighted. Timing depends on the machine.</text>
+</g></svg>

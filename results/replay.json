@@ -1,0 +1,1312 @@
+{
+  "version": "0.2.0",
+  "python": "3.13.9",
+  "family": "knapsack",
+  "start": 4100,
+  "seeds": 1,
+  "repeats": 1,
+  "budget_ns": 400000,
+  "reserve_ns": 0,
+  "summary": [
+    {
+      "strategy": "round_robin",
+      "quality_median": 0.7678598582216871,
+      "quality_range": [
+        0.7678598582216871,
+        0.7678598582216871
+      ],
+      "quality_by_repeat": [
+        0.7678598582216871
+      ],
+      "mean_covered_quality": 0.7678598582216871,
+      "mean_covered": 10.0,
+      "mean_attempts": 16.0,
+      "median_elapsed_ns": 404700,
+      "max_overrun_ns": 4700,
+      "median_solver_ns": 168900,
+      "median_validation_ns": 120100,
+      "deadline_rejections": 1
+    },
+    {
+      "strategy": "adaptive",
+      "quality_median": 0.9409212772079038,
+      "quality_range": [
+        0.9409212772079038,
+        0.9409212772079038
+      ],
+      "quality_by_repeat": [
+        0.9409212772079038
+      ],
+      "mean_covered_quality": 0.9409212772079038,
+      "mean_covered": 10.0,
+      "mean_attempts": 16.0,
+      "median_elapsed_ns": 406000,
+      "max_overrun_ns": 6000,
+      "median_solver_ns": 157600,
+      "median_validation_ns": 117500,
+      "deadline_rejections": 1
+    },
+    {
+      "strategy": "layered",
+      "quality_median": 0.9409212772079038,
+      "quality_range": [
+        0.9409212772079038,
+        0.9409212772079038
+      ],
+      "quality_by_repeat": [
+        0.9409212772079038
+      ],
+      "mean_covered_quality": 0.9409212772079038,
+      "mean_covered": 10.0,
+      "mean_attempts": 16.0,
+      "median_elapsed_ns": 403800,
+      "max_overrun_ns": 3800,
+      "median_solver_ns": 167000,
+      "median_validation_ns": 120100,
+      "deadline_rejections": 1
+    },
+    {
+      "strategy": "sorted_first",
+      "quality_median": 0.8854275019098296,
+      "quality_range": [
+        0.8854275019098296,
+        0.8854275019098296
+      ],
+      "quality_by_repeat": [
+        0.8854275019098296
+      ],
+      "mean_covered_quality": 0.9838083354553662,
+      "mean_covered": 9.0,
+      "mean_attempts": 10.0,
+      "median_elapsed_ns": 408500,
+      "max_overrun_ns": 8500,
+      "median_solver_ns": 215200,
+      "median_validation_ns": 85200,
+      "deadline_rejections": 1
+    },
+    {
+      "strategy": "search_first",
+      "quality_median": 0.29892665309930916,
+      "quality_range": [
+        0.29892665309930916,
+        0.29892665309930916
+      ],
+      "quality_by_repeat": [
+        0.29892665309930916
+      ],
+      "mean_covered_quality": 0.9964221769976972,
+      "mean_covered": 3.0,
+      "mean_attempts": 4.0,
+      "median_elapsed_ns": 416000,
+      "max_overrun_ns": 16000,
+      "median_solver_ns": 353800,
+      "median_validation_ns": 32100,
+      "deadline_rejections": 1
+    }
+  ],
+  "runs": [
+    {
+      "seed": 4100,
+      "repeat": 0,
+      "strategy": "sorted_first",
+      "elapsed_ns": 408500,
+      "stop": "deadline",
+      "events": [
+        {
+          "step": 1,
+          "task": 0,
+          "candidate": "density",
+          "score": 0.9263372874022876,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 800,
+          "ready_ns": 54300,
+          "choose_ns": 3300,
+          "solve_ns": 27600,
+          "validate_ns": 12900
+        },
+        {
+          "step": 2,
+          "task": 1,
+          "candidate": "density",
+          "score": 0.970128890717126,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 68400,
+          "ready_ns": 100400,
+          "choose_ns": 2900,
+          "solve_ns": 17800,
+          "validate_ns": 7000
+        },
+        {
+          "step": 3,
+          "task": 2,
+          "candidate": "density",
+          "score": 0.9829910080118056,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 108100,
+          "ready_ns": 152100,
+          "choose_ns": 2700,
+          "solve_ns": 26900,
+          "validate_ns": 11200
+        },
+        {
+          "step": 4,
+          "task": 3,
+          "candidate": "density",
+          "score": 0.9936361531766456,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 157700,
+          "ready_ns": 195300,
+          "choose_ns": 1400,
+          "solve_ns": 24100,
+          "validate_ns": 9800
+        },
+        {
+          "step": 5,
+          "task": 4,
+          "candidate": "density",
+          "score": 0.9532485980537688,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 199900,
+          "ready_ns": 227200,
+          "choose_ns": 1400,
+          "solve_ns": 16500,
+          "validate_ns": 6800
+        },
+        {
+          "step": 6,
+          "task": 5,
+          "candidate": "density",
+          "score": 0.9756287550679077,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 231900,
+          "ready_ns": 277800,
+          "choose_ns": 1400,
+          "solve_ns": 29900,
+          "validate_ns": 12300
+        },
+        {
+          "step": 7,
+          "task": 6,
+          "candidate": "density",
+          "score": 0.9695916880243131,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 282900,
+          "ready_ns": 323400,
+          "choose_ns": 1300,
+          "solve_ns": 26400,
+          "validate_ns": 10300
+        },
+        {
+          "step": 8,
+          "task": 7,
+          "candidate": "density",
+          "score": 0.9717070529308244,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 327600,
+          "ready_ns": 353000,
+          "choose_ns": 1300,
+          "solve_ns": 16200,
+          "validate_ns": 6000
+        },
+        {
+          "step": 9,
+          "task": 8,
+          "candidate": "density",
+          "score": 0.9413131851564688,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 357000,
+          "ready_ns": 383100,
+          "choose_ns": 1300,
+          "solve_ns": 16500,
+          "validate_ns": 6500
+        },
+        {
+          "step": 10,
+          "task": 9,
+          "candidate": "density",
+          "score": null,
+          "accepted": false,
+          "winner": null,
+          "error": "deadline",
+          "start_ns": 387100,
+          "ready_ns": 405200,
+          "choose_ns": 1200,
+          "solve_ns": 13300,
+          "validate_ns": 2400
+        }
+      ],
+      "selection": [
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9263372874022876
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.970128890717126
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9829910080118056
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9936361531766456
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9532485980537688
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9756287550679077
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9695916880243131
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9717070529308244
+        },
+        {
+          "attempts": 1,
+          "winner": "density",
+          "quality": 0.9413131851564688
+        },
+        {
+          "attempts": 1,
+          "winner": null,
+          "quality": 0.0
+        }
+      ],
+      "covered": 9,
+      "quality": 0.8854275019098296,
+      "covered_quality": 0.9838083354553662,
+      "holdout_ns": 416500,
+      "shared_bound_ns": 160700,
+      "shared_reference_ns": 4407200
+    },
+    {
+      "seed": 4100,
+      "repeat": 0,
+      "strategy": "adaptive",
+      "elapsed_ns": 406000,
+      "stop": "deadline",
+      "events": [
+        {
+          "step": 1,
+          "task": 0,
+          "candidate": "arrival",
+          "score": 0.5797199549232315,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 700,
+          "ready_ns": 18900,
+          "choose_ns": 1800,
+          "solve_ns": 6300,
+          "validate_ns": 6900
+        },
+        {
+          "step": 2,
+          "task": 1,
+          "candidate": "arrival",
+          "score": 0.32048649367481846,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 24500,
+          "ready_ns": 37800,
+          "choose_ns": 1600,
+          "solve_ns": 4100,
+          "validate_ns": 5200
+        },
+        {
+          "step": 3,
+          "task": 2,
+          "candidate": "arrival",
+          "score": 0.6186973718476132,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 42800,
+          "ready_ns": 63200,
+          "choose_ns": 1300,
+          "solve_ns": 6500,
+          "validate_ns": 9800
+        },
+        {
+          "step": 4,
+          "task": 3,
+          "candidate": "arrival",
+          "score": 0.9936361531766456,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 67400,
+          "ready_ns": 86700,
+          "choose_ns": 1200,
+          "solve_ns": 6300,
+          "validate_ns": 9600
+        },
+        {
+          "step": 5,
+          "task": 4,
+          "candidate": "arrival",
+          "score": 0.9532485980537688,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 90600,
+          "ready_ns": 104700,
+          "choose_ns": 1100,
+          "solve_ns": 4100,
+          "validate_ns": 6700
+        },
+        {
+          "step": 6,
+          "task": 5,
+          "candidate": "arrival",
+          "score": 0.4334218090922289,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 108900,
+          "ready_ns": 124400,
+          "choose_ns": 1100,
+          "solve_ns": 5100,
+          "validate_ns": 7300
+        },
+        {
+          "step": 7,
+          "task": 6,
+          "candidate": "arrival",
+          "score": 0.89661330058634,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 129200,
+          "ready_ns": 147600,
+          "choose_ns": 1100,
+          "solve_ns": 6100,
+          "validate_ns": 9300
+        },
+        {
+          "step": 8,
+          "task": 7,
+          "candidate": "arrival",
+          "score": 0.8730644271120784,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 151600,
+          "ready_ns": 163700,
+          "choose_ns": 1100,
+          "solve_ns": 3600,
+          "validate_ns": 5600
+        },
+        {
+          "step": 9,
+          "task": 8,
+          "candidate": "arrival",
+          "score": 0.21804487662696617,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 167300,
+          "ready_ns": 178800,
+          "choose_ns": 1100,
+          "solve_ns": 3300,
+          "validate_ns": 5300
+        },
+        {
+          "step": 10,
+          "task": 9,
+          "candidate": "arrival",
+          "score": 0.27854343173942114,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 182500,
+          "ready_ns": 198000,
+          "choose_ns": 1100,
+          "solve_ns": 4300,
+          "validate_ns": 8000
+        },
+        {
+          "step": 11,
+          "task": 8,
+          "candidate": "density",
+          "score": 0.9413131851564688,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 201700,
+          "ready_ns": 232500,
+          "choose_ns": 4000,
+          "solve_ns": 18000,
+          "validate_ns": 6600
+        },
+        {
+          "step": 12,
+          "task": 9,
+          "candidate": "density",
+          "score": 0.9713022830746868,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 237300,
+          "ready_ns": 278100,
+          "choose_ns": 3000,
+          "solve_ns": 25300,
+          "validate_ns": 10400
+        },
+        {
+          "step": 13,
+          "task": 1,
+          "candidate": "density",
+          "score": 0.970128890717126,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 282500,
+          "ready_ns": 310300,
+          "choose_ns": 2700,
+          "solve_ns": 16500,
+          "validate_ns": 6600
+        },
+        {
+          "step": 14,
+          "task": 5,
+          "candidate": "density",
+          "score": 0.9756287550679077,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 314300,
+          "ready_ns": 354100,
+          "choose_ns": 2500,
+          "solve_ns": 25000,
+          "validate_ns": 10500
+        },
+        {
+          "step": 15,
+          "task": 0,
+          "candidate": "density",
+          "score": 0.9263372874022876,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 357900,
+          "ready_ns": 386100,
+          "choose_ns": 2400,
+          "solve_ns": 16700,
+          "validate_ns": 7000
+        },
+        {
+          "step": 16,
+          "task": 2,
+          "candidate": "density",
+          "score": null,
+          "accepted": false,
+          "winner": "arrival",
+          "error": "deadline",
+          "start_ns": 389800,
+          "ready_ns": 402300,
+          "choose_ns": 2500,
+          "solve_ns": 6400,
+          "validate_ns": 2700
+        }
+      ],
+      "selection": [
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9263372874022876
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.970128890717126
+        },
+        {
+          "attempts": 2,
+          "winner": "arrival",
+          "quality": 0.6186973718476132
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.9936361531766456
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.9532485980537688
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9756287550679077
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.89661330058634
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.8730644271120784
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9413131851564688
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9713022830746868
+        }
+      ],
+      "covered": 10,
+      "quality": 0.9409212772079038,
+      "covered_quality": 0.9409212772079038,
+      "holdout_ns": 326100,
+      "shared_bound_ns": 160700,
+      "shared_reference_ns": 4407200
+    },
+    {
+      "seed": 4100,
+      "repeat": 0,
+      "strategy": "search_first",
+      "elapsed_ns": 416000,
+      "stop": "deadline",
+      "events": [
+        {
+          "step": 1,
+          "task": 0,
+          "candidate": "multi_start",
+          "score": 0.951877188677483,
+          "accepted": true,
+          "winner": "multi_start",
+          "error": null,
+          "start_ns": 500,
+          "ready_ns": 68800,
+          "choose_ns": 1400,
+          "solve_ns": 56700,
+          "validate_ns": 7500
+        },
+        {
+          "step": 2,
+          "task": 1,
+          "candidate": "multi_start",
+          "score": 0.9742497698380052,
+          "accepted": true,
+          "winner": "multi_start",
+          "error": null,
+          "start_ns": 73800,
+          "ready_ns": 131700,
+          "choose_ns": 1400,
+          "solve_ns": 48100,
+          "validate_ns": 6400
+        },
+        {
+          "step": 3,
+          "task": 2,
+          "candidate": "multi_start",
+          "score": 0.9847231096284337,
+          "accepted": true,
+          "winner": "multi_start",
+          "error": null,
+          "start_ns": 135700,
+          "ready_ns": 273500,
+          "choose_ns": 1100,
+          "solve_ns": 123800,
+          "validate_ns": 10800
+        },
+        {
+          "step": 4,
+          "task": 3,
+          "candidate": "multi_start",
+          "score": null,
+          "accepted": false,
+          "winner": null,
+          "error": "deadline",
+          "start_ns": 277700,
+          "ready_ns": 413000,
+          "choose_ns": 1200,
+          "solve_ns": 125200,
+          "validate_ns": 7400
+        }
+      ],
+      "selection": [
+        {
+          "attempts": 1,
+          "winner": "multi_start",
+          "quality": 0.951877188677483
+        },
+        {
+          "attempts": 1,
+          "winner": "multi_start",
+          "quality": 0.9742497698380052
+        },
+        {
+          "attempts": 1,
+          "winner": "multi_start",
+          "quality": 0.9847231096284337
+        },
+        {
+          "attempts": 1,
+          "winner": null,
+          "quality": 0.0
+        },
+        {
+          "attempts": 0,
+          "winner": null,
+          "quality": 0.0
+        },
+        {
+          "attempts": 0,
+          "winner": null,
+          "quality": 0.0
+        },
+        {
+          "attempts": 0,
+          "winner": null,
+          "quality": 0.0
+        },
+        {
+          "attempts": 0,
+          "winner": null,
+          "quality": 0.0
+        },
+        {
+          "attempts": 0,
+          "winner": null,
+          "quality": 0.0
+        },
+        {
+          "attempts": 0,
+          "winner": null,
+          "quality": 0.0
+        }
+      ],
+      "covered": 3,
+      "quality": 0.29892665309930916,
+      "covered_quality": 0.9964221769976972,
+      "holdout_ns": 375000,
+      "shared_bound_ns": 160700,
+      "shared_reference_ns": 4407200
+    },
+    {
+      "seed": 4100,
+      "repeat": 0,
+      "strategy": "round_robin",
+      "elapsed_ns": 404700,
+      "stop": "deadline",
+      "events": [
+        {
+          "step": 1,
+          "task": 0,
+          "candidate": "arrival",
+          "score": 0.5797199549232315,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 300,
+          "ready_ns": 14600,
+          "choose_ns": 1200,
+          "solve_ns": 4600,
+          "validate_ns": 6200
+        },
+        {
+          "step": 2,
+          "task": 1,
+          "candidate": "arrival",
+          "score": 0.32048649367481846,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 19100,
+          "ready_ns": 31100,
+          "choose_ns": 1200,
+          "solve_ns": 4000,
+          "validate_ns": 4800
+        },
+        {
+          "step": 3,
+          "task": 2,
+          "candidate": "arrival",
+          "score": 0.6186973718476132,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 35600,
+          "ready_ns": 54700,
+          "choose_ns": 1100,
+          "solve_ns": 6400,
+          "validate_ns": 9500
+        },
+        {
+          "step": 4,
+          "task": 3,
+          "candidate": "arrival",
+          "score": 0.9936361531766456,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 58500,
+          "ready_ns": 77400,
+          "choose_ns": 1100,
+          "solve_ns": 6500,
+          "validate_ns": 9600
+        },
+        {
+          "step": 5,
+          "task": 4,
+          "candidate": "arrival",
+          "score": 0.9532485980537688,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 81000,
+          "ready_ns": 95600,
+          "choose_ns": 1100,
+          "solve_ns": 4800,
+          "validate_ns": 6600
+        },
+        {
+          "step": 6,
+          "task": 5,
+          "candidate": "arrival",
+          "score": 0.4334218090922289,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 99200,
+          "ready_ns": 114600,
+          "choose_ns": 1000,
+          "solve_ns": 5300,
+          "validate_ns": 7000
+        },
+        {
+          "step": 7,
+          "task": 6,
+          "candidate": "arrival",
+          "score": 0.89661330058634,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 118800,
+          "ready_ns": 137000,
+          "choose_ns": 1100,
+          "solve_ns": 5800,
+          "validate_ns": 9300
+        },
+        {
+          "step": 8,
+          "task": 7,
+          "candidate": "arrival",
+          "score": 0.8730644271120784,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 140500,
+          "ready_ns": 152500,
+          "choose_ns": 1000,
+          "solve_ns": 3700,
+          "validate_ns": 5500
+        },
+        {
+          "step": 9,
+          "task": 8,
+          "candidate": "arrival",
+          "score": 0.21804487662696617,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 156000,
+          "ready_ns": 167500,
+          "choose_ns": 1100,
+          "solve_ns": 3300,
+          "validate_ns": 5300
+        },
+        {
+          "step": 10,
+          "task": 9,
+          "candidate": "arrival",
+          "score": 0.27854343173942114,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 171000,
+          "ready_ns": 186800,
+          "choose_ns": 1100,
+          "solve_ns": 4500,
+          "validate_ns": 8000
+        },
+        {
+          "step": 11,
+          "task": 0,
+          "candidate": "density",
+          "score": 0.9263372874022876,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 190200,
+          "ready_ns": 220500,
+          "choose_ns": 2800,
+          "solve_ns": 18400,
+          "validate_ns": 6900
+        },
+        {
+          "step": 12,
+          "task": 1,
+          "candidate": "density",
+          "score": 0.970128890717126,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 224700,
+          "ready_ns": 252700,
+          "choose_ns": 2600,
+          "solve_ns": 16900,
+          "validate_ns": 6500
+        },
+        {
+          "step": 13,
+          "task": 2,
+          "candidate": "density",
+          "score": 0.9829910080118056,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 256900,
+          "ready_ns": 297400,
+          "choose_ns": 2200,
+          "solve_ns": 25600,
+          "validate_ns": 10600
+        },
+        {
+          "step": 14,
+          "task": 3,
+          "candidate": "density",
+          "score": 0.9936361531766456,
+          "accepted": false,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 301100,
+          "ready_ns": 338600,
+          "choose_ns": 2100,
+          "solve_ns": 24100,
+          "validate_ns": 9500
+        },
+        {
+          "step": 15,
+          "task": 4,
+          "candidate": "density",
+          "score": 0.9532485980537688,
+          "accepted": false,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 341200,
+          "ready_ns": 368100,
+          "choose_ns": 2200,
+          "solve_ns": 16100,
+          "validate_ns": 6800
+        },
+        {
+          "step": 16,
+          "task": 5,
+          "candidate": "density",
+          "score": null,
+          "accepted": false,
+          "winner": "arrival",
+          "error": "deadline",
+          "start_ns": 370700,
+          "ready_ns": 401200,
+          "choose_ns": 2100,
+          "solve_ns": 18900,
+          "validate_ns": 8000
+        }
+      ],
+      "selection": [
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9263372874022876
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.970128890717126
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9829910080118056
+        },
+        {
+          "attempts": 2,
+          "winner": "arrival",
+          "quality": 0.9936361531766456
+        },
+        {
+          "attempts": 2,
+          "winner": "arrival",
+          "quality": 0.9532485980537688
+        },
+        {
+          "attempts": 2,
+          "winner": "arrival",
+          "quality": 0.4334218090922289
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.89661330058634
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.8730644271120784
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.21804487662696617
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.27854343173942114
+        }
+      ],
+      "covered": 10,
+      "quality": 0.7678598582216871,
+      "covered_quality": 0.7678598582216871,
+      "holdout_ns": 262700,
+      "shared_bound_ns": 160700,
+      "shared_reference_ns": 4407200
+    },
+    {
+      "seed": 4100,
+      "repeat": 0,
+      "strategy": "layered",
+      "elapsed_ns": 403800,
+      "stop": "deadline",
+      "events": [
+        {
+          "step": 1,
+          "task": 0,
+          "candidate": "arrival",
+          "score": 0.5797199549232315,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 200,
+          "ready_ns": 14300,
+          "choose_ns": 1200,
+          "solve_ns": 4400,
+          "validate_ns": 6300
+        },
+        {
+          "step": 2,
+          "task": 1,
+          "candidate": "arrival",
+          "score": 0.32048649367481846,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 18800,
+          "ready_ns": 30600,
+          "choose_ns": 1100,
+          "solve_ns": 3700,
+          "validate_ns": 4800
+        },
+        {
+          "step": 3,
+          "task": 2,
+          "candidate": "arrival",
+          "score": 0.6186973718476132,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 34500,
+          "ready_ns": 53200,
+          "choose_ns": 1200,
+          "solve_ns": 6000,
+          "validate_ns": 9600
+        },
+        {
+          "step": 4,
+          "task": 3,
+          "candidate": "arrival",
+          "score": 0.9936361531766456,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 56900,
+          "ready_ns": 75700,
+          "choose_ns": 1000,
+          "solve_ns": 6400,
+          "validate_ns": 9500
+        },
+        {
+          "step": 5,
+          "task": 4,
+          "candidate": "arrival",
+          "score": 0.9532485980537688,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 79300,
+          "ready_ns": 92900,
+          "choose_ns": 1000,
+          "solve_ns": 4000,
+          "validate_ns": 6700
+        },
+        {
+          "step": 6,
+          "task": 5,
+          "candidate": "arrival",
+          "score": 0.4334218090922289,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 96400,
+          "ready_ns": 111600,
+          "choose_ns": 1100,
+          "solve_ns": 5100,
+          "validate_ns": 7100
+        },
+        {
+          "step": 7,
+          "task": 6,
+          "candidate": "arrival",
+          "score": 0.89661330058634,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 115100,
+          "ready_ns": 133300,
+          "choose_ns": 1000,
+          "solve_ns": 6000,
+          "validate_ns": 9400
+        },
+        {
+          "step": 8,
+          "task": 7,
+          "candidate": "arrival",
+          "score": 0.8730644271120784,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 136800,
+          "ready_ns": 148700,
+          "choose_ns": 1100,
+          "solve_ns": 3700,
+          "validate_ns": 5400
+        },
+        {
+          "step": 9,
+          "task": 8,
+          "candidate": "arrival",
+          "score": 0.21804487662696617,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 152200,
+          "ready_ns": 163600,
+          "choose_ns": 1100,
+          "solve_ns": 3300,
+          "validate_ns": 5100
+        },
+        {
+          "step": 10,
+          "task": 9,
+          "candidate": "arrival",
+          "score": 0.27854343173942114,
+          "accepted": true,
+          "winner": "arrival",
+          "error": null,
+          "start_ns": 167100,
+          "ready_ns": 183300,
+          "choose_ns": 1200,
+          "solve_ns": 5100,
+          "validate_ns": 8000
+        },
+        {
+          "step": 11,
+          "task": 8,
+          "candidate": "density",
+          "score": 0.9413131851564688,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 187600,
+          "ready_ns": 217600,
+          "choose_ns": 3100,
+          "solve_ns": 18400,
+          "validate_ns": 6300
+        },
+        {
+          "step": 12,
+          "task": 9,
+          "candidate": "density",
+          "score": 0.9713022830746868,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 221700,
+          "ready_ns": 261100,
+          "choose_ns": 2800,
+          "solve_ns": 24500,
+          "validate_ns": 10000
+        },
+        {
+          "step": 13,
+          "task": 1,
+          "candidate": "density",
+          "score": 0.970128890717126,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 265100,
+          "ready_ns": 292500,
+          "choose_ns": 2600,
+          "solve_ns": 16400,
+          "validate_ns": 6300
+        },
+        {
+          "step": 14,
+          "task": 5,
+          "candidate": "density",
+          "score": 0.9756287550679077,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 296300,
+          "ready_ns": 335800,
+          "choose_ns": 2400,
+          "solve_ns": 24800,
+          "validate_ns": 10500
+        },
+        {
+          "step": 15,
+          "task": 0,
+          "candidate": "density",
+          "score": 0.9263372874022876,
+          "accepted": true,
+          "winner": "density",
+          "error": null,
+          "start_ns": 339400,
+          "ready_ns": 367100,
+          "choose_ns": 2400,
+          "solve_ns": 16500,
+          "validate_ns": 7000
+        },
+        {
+          "step": 16,
+          "task": 2,
+          "candidate": "density",
+          "score": null,
+          "accepted": false,
+          "winner": "arrival",
+          "error": "deadline",
+          "start_ns": 370600,
+          "ready_ns": 401100,
+          "choose_ns": 2400,
+          "solve_ns": 18700,
+          "validate_ns": 8100
+        }
+      ],
+      "selection": [
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9263372874022876
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.970128890717126
+        },
+        {
+          "attempts": 2,
+          "winner": "arrival",
+          "quality": 0.6186973718476132
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.9936361531766456
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.9532485980537688
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9756287550679077
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.89661330058634
+        },
+        {
+          "attempts": 1,
+          "winner": "arrival",
+          "quality": 0.8730644271120784
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9413131851564688
+        },
+        {
+          "attempts": 2,
+          "winner": "density",
+          "quality": 0.9713022830746868
+        }
+      ],
+      "covered": 10,
+      "quality": 0.9409212772079038,
+      "covered_quality": 0.9409212772079038,
+      "holdout_ns": 318400,
+      "shared_bound_ns": 160700,
+      "shared_reference_ns": 4407200
+    }
+  ]
+}

@@ -1,18 +1,47 @@
 # Solver Budget Lab
 
-[中文说明](README.zh-CN.md) · [Experiment design](docs/experiment.md) · [Raw results](results/replication.json)
+[中文说明](README.zh-CN.md) · [Experiment design](docs/experiment.md) · [Transfer protocol](docs/protocol.md) · [Test data](results/)
 
 **Ten scheduling tasks, fifteen attempts. Which task should get the next algorithm?**
 
-This offline Python experiment compares four ways to spend a limited number of solver trials. The scheduler has a simple job. Choose a task, test its next algorithm, validate every assignment, and keep the best method seen for that task. A separate evaluator measures performance on jobs the scheduler never saw.
+This offline Python project allocates a fixed number of trials or a wall-clock budget across ten tasks. It tests a candidate, validates its answers and keeps the best method for each task. Separate evaluators measure performance on unseen scheduling and 0/1 knapsack instances.
+
+![Under a trial cap, trying search first leads on knapsack. Under a short time limit, density first leads on this machine.](results/budget.svg)
+
+## Run a comparison
+
+Use Python 3.11+ from the repository root. The core package has no third-party dependencies. All examples run offline.
+
+```bash
+python -m solverlab --family knapsack --budget 15 --calibrated
+python -m solverlab --family knapsack --trace layered --budget 15
+python -m solverlab.timing --family knapsack --budget-us 400 --out runs/clock.json
+python -m solverlab.timing --replay runs/clock.json
+python -m unittest discover -s tests -v
+```
+
+The two columns use different seed ranges. The [order control](results/order.json) uses 100 seeds from 3000. The [timing sweep](results/timing.json) uses five repeats on 40 seeds from 4000. The first three strategies begin in input order. Density first and search first change the initial solver and use round robin. Fixed-trial comparisons reuse deterministic evaluations across policies within a seed. Timed runs execute candidates anew.
+
+The deadline applies to selection, solving and validation on development inputs. A call already running can finish late. Its result is discarded. Shared preparation and held-out scoring are timed separately. Use `--reserve-us` to stop starting attempts near the deadline. Clock replay checks decisions and scores using recorded timestamps. It cannot reproduce machine speed.
+
+### Verify the saved experiments
+
+```bash
+python -m solverlab.transfer --check results/transfer.json
+python -m solverlab.controls --check results/order.json
+python -m solverlab.timing --replay results/replay.json
+python -m solverlab.controls --clock-dir runs/sweep --out runs/timing.json
+```
+
+The first command checks both families on 200 paired seeds each. The optional calibrated policy uses 600 historical scheduling development trials. The final command runs a new 6,000-run timing sweep and verifies the traces. Use unused output names to preserve earlier runs.
+
+## Original scheduling benchmark
 
 ![Adaptive search gained 2.45 percentage points over round robin at 15 trials and lost 0.15 at 20 trials](results/comparison.svg)
 
 At **15 trials**, prioritizing the weakest tasks beat round robin on 79 of 80 fresh seeds. At **20 trials**, the mean advantage disappeared. Some tasks received a third method before others got a second. Enforcing one pass per method eliminated this trade-off at 20 trials by construction.
 
-## Try it locally
-
-Python 3.11+ with the standard library. Run these commands from the repository root. No credentials, downloads or model calls are needed.
+### Reproduce the original runs
 
 ```bash
 python -m solverlab --budget 15
@@ -29,7 +58,7 @@ python -m solverlab.figure
 
 The trace shows every attempted method, its development score, whether it replaced the incumbent, and which method survived. In the default trace at step 16, the second method fails to improve task 3. The workflow keeps its first method and tries another one at step 17.
 
-## Results
+### Results
 
 Each value is the mean of the ratio of optimal to achieved makespan on held-out workloads, multiplied by 100. An unsolved task contributes zero. Higher is better. Computation time and model cost are separate research questions.
 
@@ -59,6 +88,6 @@ Coverage explains much of the difference at low budgets. At 10 trials, serial co
 | Exactness checks, failure handling and selection tests | [tests](tests/) |
 | How to extend this experiment into an agent workflow | [Research plan](docs/roadmap.md) |
 
-This is a deterministic prototype of a scheduling component for an optimization agent. The supplied candidates are ordinary Python functions. There is no autonomous code generator or live competition integration. All data is synthetic. The benchmark measures this task distribution and these three methods only.
+The supplied candidates are local Python functions. There is no autonomous code generator or live competition integration. All workloads are synthetic. The benchmark measures these task distributions and candidate portfolios only.
 
 The implementation and documentation were developed with AI coding assistance. All reported numbers can be regenerated locally.

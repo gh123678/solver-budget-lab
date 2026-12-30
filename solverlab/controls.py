@@ -58,10 +58,10 @@ def order_study():
     return result
 
 
-def save(path, data):
+def save(path, data, *, compact=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8", newline="\n") as output:
-        json.dump(data, output, separators=(",", ":"), allow_nan=False)
+        json.dump(data, output, indent=None if compact else 2, allow_nan=False)
         output.write("\n")
 
 
@@ -73,7 +73,7 @@ def clock_study(folder):
         for us in TIME_US:
             report = benchmark(problem, 4000, 40, 5, us * 1000)
             path = folder / f"{problem}-{us}.json"
-            save(path, report)
+            save(path, report, compact=True)
             replay(json.loads(path.read_bytes()))
             results.append({k: v for k, v in report.items() if k != "runs"})
             print(f"Replayed {problem}, {us} us, {len(report['runs'])} runs.", flush=True)

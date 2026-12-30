@@ -5,6 +5,7 @@ import json
 import platform
 import random
 from dataclasses import asdict, replace
+from functools import cache
 from pathlib import Path
 from statistics import fmean, median
 from time import perf_counter_ns
@@ -14,6 +15,17 @@ from .experiment import development_score, family, holdout_score, summarize_sele
 from .workflow import State, choose, update
 
 STRATEGIES = ("round_robin", "adaptive", "layered", "sorted_first", "search_first")
+
+
+def _counts(*values):
+    if any(type(v) is not int or v < 0 for v in values):
+        raise ValueError("counts and durations must be nonnegative integers")
+
+
+def _settings(start, seeds, repeats, budget_ns, reserve_ns):
+    _counts(start, seeds, repeats, budget_ns, reserve_ns)
+    if not seeds or not repeats:
+        raise ValueError("use positive sample sizes")
 
 
 def strategy(domain, name):
@@ -45,10 +57,15 @@ def _measure(domain, batch, method, bounds, deadline, clock):
             if stop >= deadline:
                 return None, "deadline", solve_ns, check_ns
             start = clock()
+            if start >= deadline:
+                return None, "deadline", solve_ns, check_ns
             try:
                 actual = domain.validate(case, answer)
             finally:
-                check_ns += clock() - start
+                stop = clock()
+                check_ns += stop - start
+            if stop >= deadline:
+                return None, "deadline", solve_ns, check_ns
             values.append(domain.ratio(bound, actual))
     except Exception as exc:
         return None, type(exc).__name__, solve_ns, check_ns
@@ -57,12 +74,7 @@ def _measure(domain, batch, method, bounds, deadline, clock):
 
 def timed_run(domain, dev, bounds, name, budget_ns, reserve_ns=0, *, clock=perf_counter_ns):
     """Cooperative deadline: an in-flight Python function can finish late, never earn credit."""
-    if (
-        type(budget_ns) is not int
-        or type(reserve_ns) is not int
-        or min(budget_ns, reserve_ns) < 0
-    ):
-        raise ValueError("time allowances must be nonnegative integer nanoseconds")
+    _counts(budget_ns, reserve_ns)
     if (
         not dev
         or len(dev) != len(bounds)
@@ -117,17 +129,26 @@ def timed_run(domain, dev, bounds, name, budget_ns, reserve_ns=0, *, clock=perf_
 
 def replay_run(domain, dev, record, budget_ns, reserve_ns=0):
     """Check chronology and replay the decisions. Durations themselves are observations."""
+
+    def score(task, method):
+        return development_score(domain, dev[task], method)
+
+    return _replay_run(domain, len(dev), record, budget_ns, reserve_ns, score)
+
+
+def _replay_run(domain, count, record, budget_ns, reserve_ns, evaluate):
+    _counts(budget_ns, reserve_ns, record["elapsed_ns"])
     domain, policy = strategy(domain, record["strategy"])
     methods = tuple(domain.solvers)
-    states = [State() for _ in dev]
+    states = [State() for _ in range(count)]
     last = 0
     for step, row in enumerate(record["events"], 1):
         start, ready = row["start_ns"], row["ready_ns"]
         costs = [row[k] for k in ("choose_ns", "solve_ns", "validate_ns")]
+        _counts(start, ready, *costs)
         if not (
             last <= start < budget_ns
             and start + reserve_ns <= budget_ns
-            and min(costs) >= 0
             and start + sum(costs) <= ready <= record["elapsed_ns"]
         ):
             raise ValueError("invalid event timing")
@@ -139,22 +160,24 @@ def replay_run(domain, dev, record, budget_ns, reserve_ns=0):
             score, error = None, "deadline"
         else:
             try:
-                score, error = development_score(domain, dev[task], method), None
+                score, error = evaluate(task, method), None
             except Exception as exc:
                 score, error = None, type(exc).__name__
         states[task], event = update(states[task], step, task, method, score, error)
-        if any(row[k] != v for k, v in vars(event).items()):
+        if any(type(row[k]) is not type(v) or row[k] != v for k, v in vars(event).items()):
             raise ValueError(f"event {step} differs from deterministic replay")
         last = ready
     elapsed = record["elapsed_ns"]
-    possible = {
-        "exhausted": len(record["events"]) == len(dev) * len(methods),
-        "deadline": elapsed >= budget_ns,
-        "reserve": reserve_ns > 0 and elapsed + reserve_ns > budget_ns,
-    }
-    if last >= budget_ns and record["stop"] != "deadline":
-        raise ValueError("late decisions must stop the search")
-    if not possible.get(record["stop"]) or [asdict(s) for s in states] != record["selection"]:
+    exhausted = len(record["events"]) == count * len(methods)
+    if last >= budget_ns:
+        valid = record["stop"] == "deadline"
+    elif exhausted:
+        valid = record["stop"] == "exhausted"
+    elif record["stop"] == "reserve":
+        valid = reserve_ns > 0 and elapsed + reserve_ns > budget_ns
+    else:
+        valid = record["stop"] == "deadline" and elapsed >= budget_ns
+    if not valid or [asdict(s) for s in states] != record["selection"]:
         raise ValueError("invalid stopping condition or final selection")
     return tuple(states)
 
@@ -200,8 +223,7 @@ def summaries(rows, budget_ns):
 
 
 def benchmark(problem, start, seeds, repeats, budget_ns, reserve_ns=0):
-    if min(seeds, repeats) < 1 or start < 0:
-        raise ValueError("use positive sample sizes and nonnegative seeds")
+    _settings(start, seeds, repeats, budget_ns, reserve_ns)
     domain = family(problem)
     rows = []
     for seed in range(start, start + seeds):
@@ -248,41 +270,61 @@ def benchmark(problem, start, seeds, repeats, budget_ns, reserve_ns=0):
     }
 
 
+def _replay_seed(domain, seed, rows, budget_ns, reserve_ns):
+    # Repetitions share deterministic case scores during verification only.
+    # Timed execution always runs each solver and validator from scratch.
+    specs = domain.profiles(seed)
+    dev = domain.draw(seed, specs, "dev")
+
+    @cache
+    def evaluate(i, method):
+        return development_score(domain, dev[i], method)
+
+    frozen = [
+        _replay_run(domain, len(dev), row, budget_ns, reserve_ns, evaluate) for row in rows
+    ]
+    test = domain.draw(seed, specs, "test")
+    targets = tuple(tuple(map(domain.exact, batch)) for batch in test)
+
+    @cache
+    def score(i, method):
+        return holdout_score(domain, test[i], targets[i], method)
+
+    for row, states in zip(rows, frozen, strict=True):
+        metrics = summarize_selection(states, score)
+        if any(row[k] != v for k, v in metrics.items()):
+            raise ValueError("holdout metrics differ")
+
+
 def replay(report):
     domain = family(report["family"])
     if report["version"] != __version__:
         raise ValueError("use the recording's package version for replay")
-    pending = {
-        (s, r, m)
-        for s in range(report["start"], report["start"] + report["seeds"])
-        for r in range(report["repeats"])
-        for m in STRATEGIES
-    }
-    inputs = {}
-    frozen = []
+    start, seeds, repeats = report["start"], report["seeds"], report["repeats"]
+    budget_ns, reserve_ns = report["budget_ns"], report["reserve_ns"]
+    _settings(start, seeds, repeats, budget_ns, reserve_ns)
+    if len(report["runs"]) != seeds * repeats * len(STRATEGIES):
+        raise ValueError("incomplete timing comparison")
+    groups = {}
+    shared = {}
     for row in report["runs"]:
         seed = row["seed"]
-        key = (seed, row["repeat"], row["strategy"])
-        if key not in pending:
+        prep = row["shared_bound_ns"], row["shared_reference_ns"]
+        _counts(seed, row["repeat"], row["holdout_ns"], *prep)
+        if shared.setdefault(seed, prep) != prep:
+            raise ValueError("inconsistent shared preparation times")
+        key = row["repeat"], row["strategy"]
+        group = groups.setdefault(seed, {})
+        if (
+            not start <= seed < start + seeds
+            or row["repeat"] >= repeats
+            or row["strategy"] not in STRATEGIES
+            or key in group
+        ):
             raise ValueError("unexpected or repeated observation")
-        pending.remove(key)
-        if seed not in inputs:
-            inputs[seed] = domain.draw(seed, domain.profiles(seed), "dev")
-        states = replay_run(
-            domain, inputs[seed], row, report["budget_ns"], report["reserve_ns"]
-        )
-        frozen.append((row, states))
-    if pending:
-        raise ValueError("incomplete timing comparison")
-    tests = {}
-    for row, states in frozen:
-        seed = row["seed"]
-        if seed not in tests:
-            test = domain.draw(seed, domain.profiles(seed), "test")
-            tests[seed] = (test, tuple(tuple(map(domain.exact, batch)) for batch in test))
-        metrics = _test(domain, states, *tests[seed])
-        if any(row[k] != v for k, v in metrics.items()):
-            raise ValueError("holdout metrics differ")
+        group[key] = row
+    for seed, group in groups.items():
+        _replay_seed(domain, seed, group.values(), budget_ns, reserve_ns)
     if report["summary"] != summaries(report["runs"], report["budget_ns"]):
         raise ValueError("summary differs")
 

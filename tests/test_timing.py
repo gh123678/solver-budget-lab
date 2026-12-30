@@ -116,6 +116,64 @@ class TimedTests(unittest.TestCase):
             timed_run(domain, self.dev, self.bounds, "layered", 100, clock=self.clock)
         self.assertEqual(len(calls), 2)
 
+    def test_deadline_between_solver_and_validator(self):
+        ticks = iter([0, 0, 0, 0, 2, 10, 10, 10])
+        calls = []
+
+        def validate(case, answer):
+            calls.append(case)
+            return 4
+
+        domain = replace(self.domain, solvers={"one": self.solve(0, (0, 1))}, validate=validate)
+        record = timed_run(domain, self.dev, self.bounds, "layered", 10, clock=ticks.__next__)
+        self.assertEqual(record["stop"], "deadline")
+        self.assertEqual(record["events"][0]["validate_ns"], 0)
+        self.assertFalse(calls)
+        self.assertIsNone(replay_run(domain, self.dev, record, 10)[0].winner)
+
+    def test_exact_exhaustion_precedes_later_logging_overhead(self):
+        domain = replace(self.domain, solvers={"only": self.solve(1, (0, 1))})
+        record, _ = self.compare(domain, 5)
+        record["elapsed_ns"] = 10
+        replay_run(domain, self.dev, record, 5)
+        record["stop"] = "deadline"
+        with self.assertRaises(ValueError):
+            replay_run(domain, self.dev, record, 5)
+
+    def test_replay_reuses_pure_scores_within_each_seed_only(self):
+        report = benchmark("knapsack", 5, 2, 3, 10**9)
+        report["runs"].reverse()
+        with (
+            patch.object(timing, "development_score", wraps=timing.development_score) as dev,
+            patch.object(timing, "holdout_score", wraps=timing.holdout_score) as test,
+        ):
+            replay(report)
+        self.assertEqual(dev.call_count, 2 * 10 * 3)
+        self.assertLessEqual(test.call_count, 2 * 10 * 3)
+
+    def test_replay_rejects_invalid_clocks_and_changed_shared_costs(self):
+        original = benchmark("knapsack", 0, 1, 2, 10**9)
+        for field, value in (
+            ("holdout_ns", -1),
+            ("elapsed_ns", float("inf")),
+            ("shared_bound_ns", 0.5),
+            ("repeat", False),
+            ("shared_reference_ns", original["runs"][0]["shared_reference_ns"] + 1),
+        ):
+            report = copy.deepcopy(original)
+            report["runs"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                replay(report)
+        for key, bad in (("start_ns", False), ("accepted", 1), ("validate_ns", 0.0)):
+            report = copy.deepcopy(original)
+            report["runs"][0]["events"][0][key] = bad
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                replay(report)
+        for key in ("seeds", "repeats"):
+            report = {**original, key: 10**30}
+            with self.assertRaises(ValueError):
+                replay(report)
+
     def test_round_trip_and_independent_metrics(self):
         for problem in ("knapsack", "scheduling"):
             report = benchmark(problem, 2, 2, 2, 10**9)

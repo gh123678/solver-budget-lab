@@ -26,6 +26,23 @@ def exhaustive(instance):
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_pruned_search_finishes_at_a_local_optimum(self):
+        rng = random.Random(72)
+        for machines in (2, 3, 4):
+            for _ in range(40):
+                case = Instance(machines, tuple(rng.randint(1, 25) for _ in range(11)))
+                plan = local_search(case)
+                result = makespan(case, plan)
+                self.assertLessEqual(result, makespan(case, longest_first(case)))
+                # Enumerate even moves the fast search discards without ranking.
+                for i, j in itertools.combinations(range(len(plan)), 2):
+                    candidate = list(plan)
+                    candidate[i], candidate[j] = candidate[j], candidate[i]
+                    self.assertGreaterEqual(makespan(case, tuple(candidate)), result)
+                for i, dest in itertools.product(range(len(plan)), range(case.machines)):
+                    candidate = plan[:i] + (dest,) + plan[i + 1 :]
+                    self.assertGreaterEqual(makespan(case, candidate), result)
+
     def test_bad_input(self):
         for machines, jobs in ((0, (1,)), (2, ()), (1, (0,)), (1, (True,)), (2, (3.5,))):
             with self.subTest(machines=machines, jobs=jobs), self.assertRaises(ValueError):

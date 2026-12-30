@@ -48,36 +48,49 @@ def value(case: Bag, choice: tuple[int, ...]) -> int:
 
 
 def by_density(case: Bag) -> list[int]:
+    """Sort exactly by value / weight, without creating a Fraction per item.
+
+    If W is the largest weight, unequal densities differ by at least 1/W²
+    because their cross-product difference is a nonzero integer. Multiplying
+    by W² and flooring therefore preserves both strict order and exact ties.
+    """
+    scale = max(w for w, _ in case.items) ** 2
     return sorted(
         range(len(case.items)),
-        key=lambda i: Fraction(case.items[i][1], case.items[i][0]),
+        key=lambda i: (case.items[i][1] * scale) // case.items[i][0],
         reverse=True,
     )
 
 
-def fill(case: Bag, order, first: int | None = None) -> tuple[int, ...]:
+def _fill(case: Bag, order, first: int | None = None) -> tuple[int, tuple[int, ...]]:
+    """Track internal profit while packing. The public validator recomputes it."""
     choice = [] if first is None else [first]
     room = case.capacity if first is None else case.capacity - case.items[first][0]
+    total = 0 if first is None else case.items[first][1]
     for i in order:
-        if i != first and case.items[i][0] <= room:
+        weight, profit = case.items[i]
+        if i != first and weight <= room:
             choice.append(i)
-            room -= case.items[i][0]
-    return tuple(choice)
+            room -= weight
+            total += profit
+            if room == 0:
+                break
+    return total, tuple(choice)
 
 
 def in_order(case: Bag) -> tuple[int, ...]:
-    return fill(case, range(len(case.items)))
+    return _fill(case, range(len(case.items)))[1]
 
 
 def density(case: Bag) -> tuple[int, ...]:
-    greedy = fill(case, by_density(case))
+    total, greedy = _fill(case, by_density(case))
     single = max(range(len(case.items)), key=lambda i: case.items[i][1])
-    return greedy if value(case, greedy) >= case.items[single][1] else (single,)
+    return greedy if total >= case.items[single][1] else (single,)
 
 
 def multi_start(case: Bag) -> tuple[int, ...]:
     order = by_density(case)
-    return max((fill(case, order, i) for i in order), key=lambda ids: value(case, ids))
+    return max((_fill(case, order, i) for i in order), key=lambda result: result[0])[1]
 
 
 SOLVERS = {"arrival": in_order, "density": density, "multi_start": multi_start}

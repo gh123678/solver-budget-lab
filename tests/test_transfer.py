@@ -1,6 +1,7 @@
 import itertools
 import random
 import unittest
+from fractions import Fraction
 from unittest.mock import patch
 
 from solverlab import experiment, knapsack
@@ -19,6 +20,23 @@ def exhaustive(bag):
 
 
 class KnapsackTests(unittest.TestCase):
+    def test_density_preserves_ties_and_arbitrarily_close_fractions(self):
+        rng = random.Random(823)
+        n = 10**28
+        samples = [((n, n + 1), (n - 1, n), (2, 4), (1, 2), (3, 6))]
+        samples.extend(
+            tuple((rng.randint(1, 200), rng.randint(1, 1000)) for _ in range(25))
+            for _ in range(40)
+        )
+        for items in samples:
+            case = Bag(max(w for w, _ in items), items)
+            expected = sorted(
+                range(len(items)),
+                key=lambda i: Fraction(items[i][1], items[i][0]),
+                reverse=True,
+            )
+            self.assertEqual(knapsack.by_density(case), expected)
+
     def test_validate_ids_and_capacity(self):
         bag = Bag(5, ((2, 30), (3, 7), (5, 40)))
         self.assertEqual(value(bag, ()), 0)

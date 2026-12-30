@@ -69,14 +69,17 @@ def local_search(case: Instance) -> Assignment:
         # Among solutions with tied makespan, reduce the next heaviest load.
         return tuple(sorted(state, reverse=True))
 
-    while max(loads) > case.lower_bound:
+    bound = case.lower_bound
+    while (peak := max(loads)) > bound:
         best = rank(loads)
         change = None
         for i, src in enumerate(answer):
-            if loads[src] < max(loads):
+            if loads[src] != peak:
                 continue
             for dst in range(case.machines):
-                if src == dst:
+                # Only a strict decrease of the larger affected load can improve rank.
+                # Transferring the entire difference merely exchanges the two loads.
+                if peak - loads[dst] <= case.jobs[i]:
                     continue
                 moved = loads.copy()
                 moved[src] -= case.jobs[i]
@@ -89,6 +92,9 @@ def local_search(case: Instance) -> Assignment:
             if a == b:
                 continue
             delta = case.jobs[i] - case.jobs[j]
+            gap = loads[a] - loads[b]
+            if not (0 < delta < gap or gap < delta < 0):
+                continue
             swapped = loads.copy()
             swapped[a] -= delta
             swapped[b] += delta

@@ -150,23 +150,98 @@ def _sparse_optimum(capacity, items):
     return best
 
 
-def optimum(case: Bag) -> int:
-    """Use dense capacity DP for small cases and Pareto states for wide weights."""
-    capacity, items = case.capacity, case.items
-    if capacity > 100_000:
-        if capacity >= sum(w for w, _ in items):
-            return sum(v for _, v in items)
-        unit = gcd(*(w for w, _ in items))
-        if unit > 1:
-            capacity //= unit
-            items = tuple((w // unit, v) for w, v in items)
-        if capacity > 100_000:
-            return _sparse_optimum(capacity, items)
+def _exact_core(case: Bag) -> tuple[int, int, int, tuple[tuple[int, int], ...]]:
+    """Restrict the DP to items that could take part in a strict improvement."""
+    items = case.items
+    room = case.capacity
+    best = 0
+    pivot = None
+    for i in by_density(case):
+        weight, profit = items[i]
+        if weight <= room:
+            room -= weight
+            best += profit
+        elif pivot is None:
+            pivot = weight, profit
+    if pivot is None:
+        return best, 0, 0, ()
 
-    # Reverse capacity order prevents using any item more than once.
-    dp = [0] * (capacity + 1)
+    # At any nonnegative price p/w, w times the profit is bounded by
+    # capacity*p + sum(max(0, margin)). This holds for any order. Omitting
+    # a positive margin or taking a negative one costs its absolute value.
+    w, p = pivot
+    margins = [v * w - a * p for a, v in items]
+    room = case.capacity
+    slack = room * p + sum(x for x in margins if x > 0) - (best + 1) * w
+    if slack < 0:
+        return best, 0, 0, ()
+    fixed = 0
+    core = []
+    for item, margin in zip(items, margins, strict=True):
+        if margin > slack:
+            room -= item[0]
+            fixed += item[1]
+        elif margin >= -slack:
+            core.append(item)
+    return best, fixed, room, tuple(item for item in core if item[0] <= room)
+
+
+def _min_weight(capacity, items, total):
+    """Use profit as the state coordinate when weights span a very wide range."""
+    dp = [capacity + 1] * (total + 1)
+    dp[0] = 0
+    reach = 0
     for weight, profit in items:
-        for room in range(capacity, weight - 1, -1):
+        reach += profit
+        for goal in range(reach, profit - 1, -1):
+            candidate = dp[goal - profit] + weight
+            if candidate < dp[goal]:
+                dp[goal] = candidate
+    return next(goal for goal in range(total, -1, -1) if dp[goal] <= capacity)
+
+
+def optimum(case: Bag) -> int:
+    """Return the exact objective without using any candidate solver's scores."""
+    weight_sum = sum(w for w, _ in case.items)
+    if case.capacity >= weight_sum:
+        return sum(v for _, v in case.items)
+    # Very small tables are cheaper to fill than to presort.
+    if case.capacity * len(case.items) < 256:
+        return _weight_dp(case.capacity, case.items, weight_sum)
+    best, fixed, room, items = _exact_core(case)
+    if room < 0:
+        return best
+    weight_sum = sum(w for w, _ in items)
+    if room >= weight_sum:
+        return max(best, fixed + sum(v for _, v in items))
+    unit = gcd(*(w for w, _ in items))
+    if unit > 1:
+        room //= unit
+        items = tuple((w // unit, v) for w, v in items)
+    # For wide tables, consider the other axis. On average a profit pass
+    # reaches about half the total profit. Tiny tables need no extra scan.
+    if room > 256:
+        scale = gcd(*(p for _, p in items))
+        total = sum(p for _, p in items) // scale
+        if total <= min(2 * room, 100_000):
+            reduced = items if scale == 1 else tuple((w, p // scale) for w, p in items)
+            return max(best, fixed + scale * _min_weight(room, reduced, total))
+    if room <= 100_000:
+        extra = _weight_dp(room, items, weight_sum // unit)
+    else:
+        extra = _sparse_optimum(room, items)
+    return max(best, fixed + extra)
+
+
+def _weight_dp(capacity, items, remaining):
+    # After this step, the remaining items can reduce the final lookup
+    # by at most their combined weight. Heavier items first narrow this band.
+    # A descending update prevents using an item more than once.
+    dp = [0] * (capacity + 1)
+    for weight, profit in sorted(items, reverse=True):
+        remaining -= weight
+        first = max(weight, capacity - remaining)
+        for room in range(capacity, first - 1, -1):
             candidate = dp[room - weight] + profit
             if candidate > dp[room]:
                 dp[room] = candidate

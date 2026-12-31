@@ -60,6 +60,57 @@ class KnapsackTests(unittest.TestCase):
                     bag = Bag(limit * unit + unit // 2, items)
                     self.assertEqual(optimum(bag), exhaustive(bag))
 
+    def test_one_unit_improvement_at_the_exact_margin_cutoff(self):
+        # The first optimum drops an item at the positive cutoff. The second
+        # includes one at the negative cutoff. Both equalities must survive.
+        for items, target in (
+            (((6, 5), (9, 5), (10, 11), (3, 5), (8, 10)), 16),
+            (((2, 8), (7, 3), (11, 4), (10, 3), (12, 6)), 12),
+        ):
+            for unit in (100, 10**22):
+                bag = Bag(13 * unit, tuple((w * unit, v) for w, v in items))
+                self.assertEqual(optimum(bag), target)
+                self.assertEqual(optimum(bag), exhaustive(bag))
+
+    def test_exact_value_axis_with_wide_coprime_weights(self):
+        unit = 10**20
+        for scale in (1, 10**24):
+            items = (
+                (10 * unit + 1, 60 * scale),
+                (20 * unit + 1, 100 * scale),
+                (30 * unit + 1, 120 * scale),
+            )
+            bag = Bag(50 * unit + 2, items)
+            with patch.object(knapsack, "_sparse_optimum", side_effect=AssertionError):
+                self.assertEqual(optimum(bag), 220 * scale)
+            self.assertEqual(optimum(bag), exhaustive(bag))
+        # Neither coordinate compresses to a small table.
+        items = (
+            (10 * unit + 1, 60 * unit),
+            (20 * unit + 1, 100 * unit + 1),
+            (30 * unit + 1, 120 * unit + 2),
+        )
+        bag = Bag(50 * unit + 2, items)
+        self.assertEqual(optimum(bag), exhaustive(bag))
+
+    def test_core_matches_enumeration_without_calling_candidate_methods(self):
+        rng = random.Random(71023)
+        for n in range(3, 11):
+            for _ in range(12):
+                items = tuple((rng.randrange(20, 95), rng.randrange(1, 130)) for _ in range(n))
+                bag = Bag(rng.randrange(95, 170), items)
+                with patch.object(knapsack, "_fill", side_effect=AssertionError):
+                    self.assertEqual(optimum(bag), exhaustive(bag))
+
+    def test_capacity_band_matches_every_usable_capacity(self):
+        # A poor initial order may widen the core but cannot change the answer.
+        items = ((37, 29), (19, 19), (18, 19), (9, 12), (8, 10), (2, 1), (1, 2))
+        order = tuple(reversed(range(len(items))))
+        with patch.object(knapsack, "by_density", return_value=order):
+            for limit in range(max(w for w, _ in items), sum(w for w, _ in items) + 1):
+                bag = Bag(limit, items)
+                self.assertEqual(optimum(bag), exhaustive(bag))
+
     def test_density_order_applies_to_both_directions_with_ties(self):
         items = [(1, 2), (2, 3), (2, 4), (8, 9), (3, 3), (2, 4)]
         self.assertEqual(knapsack._density_order(items), [0, 2, 5, 1, 3, 4])

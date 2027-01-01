@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from heapq import heappop, heappush
 from time import perf_counter_ns
 
-from . import allocation, knapsack, structured, tour
+from . import allocation, knapsack, packing, structured, tour
 from .agents import STATIC, Council, Proposal, State
 from .domain import Task, better, bound, family, library, measure, signature
 from .model import predict
@@ -82,6 +82,7 @@ class Judge:
         obj = None
         complete = False
         stats = None
+        window = None
         effort = None
         error = ""
         if action.edit:
@@ -91,7 +92,12 @@ class Judge:
         try:
             plan = action.program(s.program)
             api = library(s.case)
-            if action.edit and action.operation in ("equal_load", "item_count", "group_swap"):
+            if action.edit and action.operation == "wide_exchange":
+                window = packing.Effort()
+                candidate = api.improve(
+                    s.case, s.solution, action.operation, action.step, effort=window
+                )
+            elif action.edit and action.operation in ("equal_load", "item_count", "group_swap"):
                 effort = structured.Effort()
                 candidate = api.improve(
                     s.case, s.solution, action.operation, action.step, effort=effort
@@ -110,6 +116,10 @@ class Judge:
                     or not max(obj, old) <= effort.upper <= s.limit
                 ):
                     raise ValueError("Invalid packing bound")
+            if window is not None and window.optimum is not None:
+                if type(window.optimum) is not int or window.optimum != obj or obj < old:
+                    raise ValueError("Inconsistent window certificate")
+                complete = True
             if better(s.case, obj, s.limit):
                 raise ValueError("Result violates a mathematical bound")
             verdict = "accepted" if old is None or better(s.case, obj, old) else "unchanged"
@@ -148,6 +158,8 @@ class Judge:
         if verdict == "accepted":
             s.best, s.program, s.solution = obj, plan, candidate
             s.attempted_edits.clear()
+            if window is not None and window.exhausted:
+                s.attempted_edits.add("wide_exchange")
             s.stale = 0
         else:
             s.stale += 1
@@ -165,6 +177,17 @@ class Judge:
             "error": error,
             "solver_check_ns": end - start,
             **({"branches": stats.expanded} if stats is not None else {}),
+            **(
+                {
+                    "packing_method": window.method,
+                    "variable_items": window.variables,
+                    "subset_states": window.subsets,
+                    "packing_optimum": window.optimum,
+                    "same_window": window.exhausted,
+                }
+                if window is not None
+                else {}
+            ),
             **(
                 {"price_probes": effort.probes, "price_bound": effort.upper}
                 if effort is not None and action.operation == "item_count"

@@ -4,7 +4,7 @@ from bisect import bisect_right
 from heapq import heappop, heappush
 from itertools import combinations
 
-from . import knapsack, scheduling, structured
+from . import knapsack, packing, scheduling, structured
 
 Case = scheduling.Instance | knapsack.Bag
 Answer = tuple[int, ...]
@@ -583,6 +583,8 @@ def improve(case: Case, incumbent: Answer, edit: str, step: int, *, effort=None)
             scheduling.makespan(case, incumbent)
             return _balance(case, incumbent, edit, step)
     elif isinstance(case, knapsack.Bag):
+        if edit == "wide_exchange":
+            return packing.exchange(case, incumbent, effort)
         if edit == "item_count":
             return structured.item_count(case, incumbent, effort)
         if edit == "exchange":

@@ -14,7 +14,16 @@ from .evaluate import paired
 from .scenarios import scenario
 from .search import run
 
-GROUPS = ("balanced", "varied", "shifted", "single", "noisy", "structured", "short_runs")
+GROUPS = (
+    "balanced",
+    "varied",
+    "shifted",
+    "single",
+    "noisy",
+    "structured",
+    "short_runs",
+    "pricing",
+)
 BUDGETS = tuple(9 + x for x in learning.SLOTS)
 
 
@@ -36,9 +45,7 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
     batches = []
     errors = []
     for i in indices:
-        paths = _trajectories(
-            "fit", i, ("balanced", "short_runs", "noisy", "short_runs")[i % 4]
-        )
+        paths = _trajectories("fit", i, ("balanced", "pricing", "noisy", "pricing")[i % 4])
         batches.append(paths)
         errors.append(learning.misses(paths, incumbent or base))
     training_ids = [t.case_id for paths in batches for t in paths]
@@ -142,7 +149,7 @@ def challenge(start, size, candidate, incumbent, model, seen):
     """Verify one frozen candidate on fresh batches with no opportunity to refit."""
     policies = {"focus": ("focus", None), "recent": ("recent", None), "D": ("D", None)}
     policies["base"] = ("learned", base_allocator())
-    if incumbent:
+    if incumbent and digest(incumbent) != digest(policies["base"][1]):
         policies["previous"] = ("learned", incumbent)
     policies["candidate"] = ("learned", candidate)
     columns = {key: defaultdict(list) for key in policies if key != "candidate"}

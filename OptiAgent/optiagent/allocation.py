@@ -27,7 +27,8 @@ CLASSIC_FIELDS = (
     "structure_3",
 )
 PRIOR_FIELDS = (*CLASSIC_FIELDS, "specialist_ready")
-FIELDS = (*PRIOR_FIELDS, "group_swap_ready")
+SCHEDULE_FIELDS = (*PRIOR_FIELDS, "group_swap_ready")
+FIELDS = (*SCHEDULE_FIELDS, "wide_exchange_ready")
 EDITS = {
     "schedule": ("rebalance", "move", "swap", "two_for_one", "redistribute"),
     "knapsack": ("exchange", "pair_in", "pair_out", "refill", "force"),
@@ -53,6 +54,8 @@ def next_action(s: State) -> Proposal | None:
         ):
             return Proposal("restart", "farthest_insert", False, 0.0)
         for op in EDITS[k]:
+            if op == "exchange" and len(s.case.items) >= 20:
+                op = "wide_exchange"
             if op not in s.attempted_edits:
                 return Proposal("refiner", op, True, 0.0, s.stale + 1)
     for name in STATIC[k]:
@@ -97,10 +100,16 @@ def features(s: State, structure=True):
     if not structure:
         return core
     op = s.specialist if visits == 1 and k != "tour" else None
+    window = (
+        k == "knapsack"
+        and len(s.case.items) >= 20
+        and op is None
+        and "wide_exchange" not in s.attempted_edits
+    )
     return (
         core
         + _structure(s, k, n)
-        + (int(op in ("item_count", "equal_load")), int(op == "group_swap"))
+        + (int(op in ("item_count", "equal_load")), int(op == "group_swap"), int(window))
     )
 
 
@@ -158,7 +167,8 @@ def validate(policy):
         not isinstance(policy, dict)
         or policy.keys() != {"format", "fields", "depth", "horizon", "trees", "training_ids"}
         or policy["format"] != "optia-gain-1"
-        or policy["fields"] not in (list(CLASSIC_FIELDS), list(PRIOR_FIELDS), list(FIELDS))
+        or policy["fields"]
+        not in (list(CLASSIC_FIELDS), list(PRIOR_FIELDS), list(SCHEDULE_FIELDS), list(FIELDS))
         or type(policy["depth"]) is not int
         or not 1 <= policy["depth"] <= 32
         or type(policy["horizon"]) is not int

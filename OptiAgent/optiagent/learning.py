@@ -8,7 +8,7 @@ from statistics import fmean
 from time import perf_counter_ns
 
 from .agents import State
-from .allocation import FIELDS, PRIOR_FIELDS, features, next_action, priority, validate
+from .allocation import FIELDS, SCHEDULE_FIELDS, features, next_action, priority, validate
 from .domain import FAMILIES, family, measure, signature
 from .search import Judge
 
@@ -128,7 +128,7 @@ def fit(batches, horizon=1, hard=(), *, base=None):
         raise ValueError("Invalid learning horizon")
     rows = {kind: [] for kind in FAMILIES}
     if base is not None and (
-        validate(base)["fields"] != list(PRIOR_FIELDS) or base["depth"] != DEPTH
+        validate(base)["fields"] != list(SCHEDULE_FIELDS) or base["depth"] != DEPTH
     ):
         raise ValueError("Incompatible general-purpose allocator")
     ids = set(base["training_ids"]) if base is not None else set()
@@ -138,7 +138,7 @@ def fit(batches, horizon=1, hard=(), *, base=None):
                 raise ValueError("Duplicate training case")
             ids.add(t.case_id)
             for k, x in enumerate(t.observations):
-                if base is not None and (k != 0 or not x[-1]):
+                if base is not None and not x[-1]:
                     continue
                 # Some useful repairs require first crossing an unproductive trial.
                 gain = target = 0.0
@@ -153,10 +153,10 @@ def fit(batches, horizon=1, hard=(), *, base=None):
         # Keep every other priority identical to the verified base. With too
         # little support defer to it even on the new action.
         previous = base["trees"][kind]
-        if len(values) < 32 or kind != "schedule":
+        if len(values) < 32 or kind != "knapsack":
             return previous
         specialist = _tree(values, depth=4, minimum=24)
-        return [len(PRIOR_FIELDS), 1, previous, specialist]
+        return [len(SCHEDULE_FIELDS), 1, previous, specialist]
 
     return validate(
         {

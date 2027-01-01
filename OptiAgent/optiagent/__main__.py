@@ -49,6 +49,11 @@ def parser():
     lab.add_argument(
         "--series", type=int, default=0, help="Independent seed namespace (0..999)"
     )
+    lab.add_argument(
+        "--start-allocator",
+        type=Path,
+        help="Use this saved allocator as the initial leader and retain it if no challenger qualifies",
+    )
     fit = sub.add_parser("train", help="Fit a new policy on synthetic training data")
     fit.add_argument("--count", type=int, default=1024, help="Cases per family")
     fit.add_argument("--out", type=Path, required=True)
@@ -87,7 +92,13 @@ def execute(opt):
     if opt.cmd == "learn":
         from .lab import learn
 
-        leader = learn(opt.workspace, opt.through, opt.size, opt.series)
+        leader = learn(
+            opt.workspace,
+            opt.through,
+            opt.size,
+            opt.series,
+            start_allocator=opt.start_allocator,
+        )
         print(f"Selected allocator  {leader}" if leader else "Retained the focus control")
         return 0
     paths = [x for x in (opt.out, getattr(opt, "emit", None)) if x is not None]

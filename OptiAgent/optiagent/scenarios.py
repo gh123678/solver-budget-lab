@@ -93,6 +93,26 @@ def _short_runs(r, variant):
     return Instance(m, tuple(jobs))
 
 
+def _priced_items(r, variant):
+    """Repeated density classes and near-linear values with no solution labels."""
+    items = []
+    pairs = [(r.randint(18, 80), r.randint(8, 98)) for _ in range(2)]
+    for _ in range(r.randint(32, 114)):
+        if variant == 0:
+            w, v = r.choice(pairs)
+            scale = r.randint(1, 14)
+            w, v = w * scale, v * scale
+        else:
+            w = r.randint(20, 1900)
+            if variant == 1:
+                v = w + 130 + r.randint(-6, 6)
+            else:
+                v = w + (50 if w % 3 else 190)
+        items.append((w, v))
+    cap = max(max(w for w, v in items), sum(w for w, v in items) * r.randint(11, 79) // 100)
+    return Bag(cap, tuple(items))
+
+
 def _tour(r, variant, shift, noisy=False):
     n = r.randint(18, 96) if not shift else r.randint(46, 128)
     if noisy:
@@ -148,6 +168,7 @@ def scenario(split: str, index: int, group="balanced"):
         "noisy",
         "structured",
         "short_runs",
+        "pricing",
     }:
         raise ValueError("Invalid scenario group")
     key = f"optia-allocation/1/{split}/{index}/{group}"
@@ -165,6 +186,8 @@ def scenario(split: str, index: int, group="balanced"):
                 case = _tour(r, variant, group == "shifted", group == "noisy")
             elif kind == "schedule" and group == "short_runs":
                 case = _short_runs(r, variant)
+            elif kind == "knapsack" and group == "pricing":
+                case = _priced_items(r, variant)
             elif group == "structured":
                 case = (_grouped_jobs, _grouped_bag)[i](r, variant)
             else:

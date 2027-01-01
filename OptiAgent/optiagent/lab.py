@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import experiment
-from .allocation import base_allocator, canonical, digest, validate
+from .allocation import base_allocator, canonical, digest, read_allocator, validate
 from .model import _unique_keys, read_model
 
 
@@ -26,6 +26,7 @@ def _revision():
         "learning",
         "model",
         "portfolio",
+        "packing",
         "scenarios",
         "scheduling",
         "search",
@@ -93,7 +94,9 @@ def _checkpoint(path, previous, create):
     return body, key
 
 
-def learn(workspace: Path, through=1, size=72, series=0, progress=print):
+def learn(
+    workspace: Path, through=1, size=72, series=0, progress=print, *, start_allocator=None
+):
     """Continue an experiment through a numbered round, or safely replay its history."""
     if (
         type(through) is not int
@@ -111,6 +114,12 @@ def learn(workspace: Path, through=1, size=72, series=0, progress=print):
     header = root / "plan.json"
     if not header.exists() and any(root.iterdir()):
         raise ValueError("Choose an empty directory or an existing experiment")
+    initial = root / "initial.json"
+    if initial.is_symlink():
+        raise ValueError("Unexpected initial allocator link")
+    if start_allocator is None and initial.exists():
+        start_allocator = initial
+    incumbent = read_allocator(start_allocator) if start_allocator is not None else None
     model = read_model()
     plan = {
         "format": "optia-lab-1",
@@ -119,14 +128,17 @@ def learn(workspace: Path, through=1, size=72, series=0, progress=print):
         "series": series,
         "legacy": digest(model),
         "base": digest(base_allocator()),
+        "initial": digest(incumbent) if incumbent is not None else None,
         "budgets": list(experiment.BUDGETS),
     }
     _write(header, plan)
     previous = digest(plan)
-    incumbent = None
     leader = None
+    if incumbent is not None:
+        _write(initial, incumbent)
+        leader = initial
     blocked = {v for spec in model["families"].values() for v in spec["training_ids"]}
-    trained = set()
+    trained = set(incumbent["training_ids"]) if incumbent is not None else set()
     rehearse = []
     for number in range(1, through + 1):
         folder = root / f"round-{number:04d}"

@@ -76,7 +76,7 @@ class LabTests(TestCase):
                 learning.Stream(
                     k,
                     al.digest([split, index, group, k]),
-                    ((0.25, 1, 0, 0.0, 0.0, 20, 0.1, 0.0, 0.0, 0, 0),),
+                    ((0.25, 1, 0, 0.0, 0.0, 20, 0.1, 0.0, 0.0, 0, 0, 0),),
                     (0.02,),
                     2,
                 )
@@ -101,6 +101,51 @@ class LabTests(TestCase):
             self.assertRaisesRegex(ValueError, "Repeated"),
         ):
             experiment.propose(1000, 12, None, [], set(result["selected_ids"]), set())
+
+    def test_initial_policy_is_pinned_and_survives_failed_rounds(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "lab"
+            src = root / "my-allocator.json"
+            original = proposal(12345, 12, None, [], set(), set())["policy"]
+            lab._write(src, original)
+            guide = workspace / "initial.json"
+            with (
+                patch.object(experiment, "propose", side_effect=proposal) as build,
+                patch.object(experiment, "challenge", side_effect=challenge),
+            ):
+                leader = lab.learn(
+                    workspace, size=12, progress=lambda _: None, start_allocator=src
+                )
+                self.assertEqual(leader, guide)
+                self.assertEqual(build.call_args.args[2], original)
+                self.assertEqual(al.read_allocator(leader), original)
+                src.write_bytes(b"{}")
+                self.assertEqual(
+                    lab.learn(workspace, through=2, size=12, progress=lambda _: None), guide
+                )
+            changed = proposal(12346, 12, None, [], set(), set())["policy"]
+            src.write_text(al.canonical(changed), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "Conflicting checkpoint"):
+                lab.learn(workspace, size=12, start_allocator=src)
+            self.assertEqual(al.read_allocator(guide), original)
+            guide.write_text(al.canonical(changed), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "Conflicting checkpoint"):
+                lab.learn(workspace, size=12)
+
+    def test_initial_fit_identifiers_may_not_reappear_in_selection(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "my-allocator.json"
+            policy = proposal(12, 12, None, [], set(), set())["policy"]
+            policy["training_ids"] = [al.digest(["select", 0])]
+            lab._write(src, policy)
+            with (
+                patch.object(experiment, "propose", side_effect=proposal),
+                patch.object(experiment, "challenge", side_effect=AssertionError),
+                self.assertRaisesRegex(ValueError, "Training case used for development"),
+            ):
+                lab.learn(root / "lab", size=12, progress=lambda _: None, start_allocator=src)
 
     def test_interrupted_challenge_resume_preserves_leader_and_decisions(self):
         with TemporaryDirectory() as tmp:

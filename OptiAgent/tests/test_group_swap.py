@@ -41,7 +41,7 @@ class GroupExchangeTests(TestCase):
         with patch.object(structured, "group_swap", side_effect=AssertionError):
             first = search.run((task,), None, mode="focus", budget=1).checked()
             state = first.states[0]
-            self.assertEqual(allocation.features(state)[-2:], (0, 1))
+            self.assertEqual(allocation.features(state)[-3:], (0, 1, 0))
             self.assertEqual(allocation.next_action(state).operation, "group_swap")
         for mode in allocation.ALLOCATORS:
             run = search.run((task,), None, mode=mode, budget=8).checked()
@@ -52,7 +52,7 @@ class GroupExchangeTests(TestCase):
             self.assertTrue(0 < exchange["pair_checks"] <= 32 * 12)
             self.assertTrue(0 < exchange["bundle_swaps"] <= 32)
             self.assertIn("group_swap", export.render(run))
-            self.assertEqual(allocation.features(run.states[0])[-2:], (0, 0))
+            self.assertEqual(allocation.features(run.states[0])[-3:], (0, 0, 0))
             self.assertFalse(run.states[0].complete)
 
     def test_stall_leaves_the_plan_intact(self):
@@ -105,11 +105,11 @@ class GroupExchangeTests(TestCase):
             for task in scenario("probe", 5, group):
                 stream = learning.observe(task)
                 for idx, x in enumerate(stream.observations):
-                    self.assertLessEqual(x[-1] + x[-2], 1)
-                    if x[-1]:
+                    self.assertLessEqual(sum(x[-3:]), 1)
+                    if x[-2]:
                         self.assertEqual(stream.kind, "schedule")
                         self.assertEqual(idx, 0)
-                    else:
+                    if not x[-1]:
                         self.assertEqual(
                             allocation.priority("learned", stream.kind, x, base),
                             allocation.priority("learned", stream.kind, x, policy),

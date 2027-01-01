@@ -440,16 +440,22 @@ class Progress:
     links: int = 0
     simple: int = 0
     crossings: int = 0
+    checked: int = 0
+    bridge_stalled: bool = False
+    polished: bool = False
+    misses: int = 0
 
 
-def _start_path(case: Tour, progress: Progress | None, *, cross: bool = False) -> Route:
+def _start_path(
+    case: Tour, progress: Progress | None, *, cross: bool = False, spread: bool = False
+) -> Route:
     """Spend at most nine changes on one path, beginning with the stressed links."""
     n = len(case.distances)
     if n <= 18:
         # A recipe exported from a large instance can be replayed on a
         # smaller one. Use the compact constructor for this input size.
         return _polish(case.distances, _savings(case))
-    route = _priced_path(case, _path_prices(case))
+    route = _farthest(case.distances) if spread else _priced_path(case, _path_prices(case))
     rounds = min(6, n // 14)
     width = 10 if n >= 56 else 8
     step = 1
@@ -483,9 +489,17 @@ def _start_path(case: Tour, progress: Progress | None, *, cross: bool = False) -
         progress.links = links
         progress.simple = used + int(cuts == 2)
         progress.crossings = int(cuts == 4)
-    return _polish(
+    out = _polish(
         case.distances, route, move_limit=remaining - used, progress=progress, settled=settled
     )
+    if progress is not None and cross:
+        # Each unsuccessful pass covers the first pivot and five more.
+        # A successful change resets step, even if the next scan fails.
+        progress.misses = step - 1
+        progress.polished = bool(used) or out is not route
+        progress.bridge_stalled = settled and out is route
+        progress.checked = progress.misses if progress.bridge_stalled else 0
+    return out
 
 
 def _fast_join(d) -> Route:
@@ -552,6 +566,8 @@ def construct(case: Tour, method: str, *, progress: Progress | None = None) -> R
         if method == "nearest":
             return route
         return _edge_polish(case.distances, route, 8 if method == "quick_path" else 3)
+    if method == "spread_path":
+        return _start_path(case, progress, cross=True, spread=True)
     if method in ("priced_path", "cross_path"):
         return _start_path(case, progress, cross=method == "cross_path")
     if method not in methods(case):
@@ -567,24 +583,33 @@ def construct(case: Tour, method: str, *, progress: Progress | None = None) -> R
     d = case.distances
     if method == "cheapest_insert":
         return _cheapest_insert(d)
+    return _farthest(d)
+
+
+def _farthest(d) -> Route:
+    """Farthest insertion with the return edge present throughout."""
     remaining = list(range(1, len(d)))
-    route = [0]
     nearest = list(d[0])
+    route = [0, 0]
     while remaining:
         city = max(remaining, key=nearest.__getitem__)
-        distances = d[city]
-        for v in remaining:
-            if distances[v] < nearest[v]:
-                nearest[v] = distances[v]
-        best = None
-        for k, u in enumerate(route):
-            w = route[k + 1] if k + 1 < len(route) else 0
-            cost = distances[u] + distances[w] - d[u][w]
-            if best is None or cost < best:
-                gap, best = k, cost
-        route.insert(gap + 1, city)
         remaining.remove(city)
-    return tuple(route)
+        row = d[city]
+        for v in remaining:
+            if row[v] < nearest[v]:
+                nearest[v] = row[v]
+        # Strict comparison preserves the earliest gap on ties.
+        left = route[1]
+        best = row[0] + row[left] - d[0][left]
+        gap = 1
+        for k in range(2, len(route)):
+            right = route[k]
+            cost = row[left] + row[right] - d[left][right]
+            if cost < best:
+                best, gap = cost, k
+            left = right
+        route.insert(gap, city)
+    return tuple(route[:-1])
 
 
 def irregular(case: Tour, route: Route) -> bool:
@@ -1015,13 +1040,21 @@ def _polish(d, route, step=1, move_limit=9, *, progress=None, settled=False):
     return route
 
 
-def _cross_links(case: Tour, route: Route, step: int, progress: Progress | None) -> Route:
+def _cross_links(
+    case: Tour, route: Route, step: int, progress: Progress | None, *, resume=False
+) -> Route:
     """Try a bridge between two short three-cut searches. At most four changes."""
     table = _cut_table(case, route)
-    first = _three_link_repair(case, route, step, table=table)
+    # A resumed recipe advances the rotating pivots, keeping the eight
+    # neighbors used in the previous pass. Record this choice for replay.
+    first = _three_link_repair(
+        case, route, step, table=table, width=8 if resume else 6, skip_first=resume
+    )
     middle, cuts = bridges.exchange(case, first)
     if middle is route:
-        second = _three_link_repair(case, middle, step + 1, width=8, table=table)
+        second = _three_link_repair(
+            case, middle, step + 1, width=8, table=table, skip_first=resume
+        )
     else:
         second = _three_link_repair(case, middle, 1, width=8)
     links = int(first is not route) + int(second is not middle)
@@ -1033,14 +1066,28 @@ def _cross_links(case: Tour, route: Route, step: int, progress: Progress | None)
     settled = cuts == 0 and second is middle
     if 2 * case._violations > len(route):
         if settled:
-            return second
-        out, moves = _nearby(case, second, remaining)
-        if progress is not None:
-            progress.simple += moves
-        return out
-    return _polish(
-        case.distances, second, step, move_limit=remaining, progress=progress, settled=settled
-    )
+            out = second
+        else:
+            out, moves = _nearby(case, second, remaining)
+            if progress is not None:
+                progress.simple += moves
+    else:
+        out = _polish(
+            case.distances,
+            second,
+            1 if resume else step,
+            move_limit=remaining,
+            progress=progress,
+            settled=settled,
+        )
+    if progress is not None:
+        progress.misses = int(first is route)
+        progress.polished = out is not second
+        progress.bridge_stalled = out is middle and cuts == 0
+        # After the route changed, we restarted at group one with
+        # eight neighbors. Only this final failed scan carries over.
+        progress.checked = int(out is middle and middle is not route)
+    return out
 
 
 def improve(
@@ -1050,9 +1097,12 @@ def improve(
     _check_step(step)
     length(case, incumbent)
     d = case.distances
-    if edit == "cross_links":
+    if edit in ("cross_links", "resume_links"):
+        resume = edit == "resume_links"
+        if resume and not 2 <= step <= 7:
+            raise ValueError("Invalid continuation group")
         if len(incumbent) > 18:
-            return _cross_links(case, incumbent, step, progress)
+            return _cross_links(case, incumbent, step, progress, resume=resume)
         # Replaying a saved recipe on a smaller map uses its compact repair.
         edit = "pair_move"
     if edit == "pivot_polish":

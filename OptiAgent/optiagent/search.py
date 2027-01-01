@@ -119,11 +119,16 @@ class Judge:
             plan = action.program(s.program)
             api = library(s.case)
             if (
-                self.feedback
-                and api is tour
+                api is tour
                 and len(s.case.distances) > 18
-                and action.operation
-                in ("savings", "priced_path", "pair_move", "cross_path", "cross_links")
+                and (
+                    action.operation
+                    in ("cross_path", "spread_path", "cross_links", "resume_links")
+                    or (
+                        self.feedback
+                        and action.operation in ("savings", "priced_path", "pair_move")
+                    )
+                )
             ):
                 progress = tour.Progress()
                 if action.edit:
@@ -227,9 +232,24 @@ class Judge:
             "best": s.best,
         }
         if progress is not None and verdict in ("accepted", "unchanged"):
-            note.update(link_moves=progress.links, simple_moves=progress.simple)
-            if action.operation in ("cross_path", "cross_links"):
-                note["bridge_moves"] = progress.crossings
+            # Every deterministic controller must see the same continuation
+            # point. Only the ranking policies need the remaining diagnostics.
+            if verdict == "accepted" and progress.checked:
+                note["checked_groups"] = progress.checked
+            if self.feedback:
+                note.update(link_moves=progress.links, simple_moves=progress.simple)
+                if action.operation in (
+                    "cross_path",
+                    "spread_path",
+                    "cross_links",
+                    "resume_links",
+                ):
+                    note.update(
+                        bridge_moves=progress.crossings,
+                        bridge_stalled=progress.bridge_stalled,
+                        polished=progress.polished,
+                        link_misses=progress.misses,
+                    )
         if verdict == "accepted" and proof is not None:
             note["load_proof"] = asdict(proof)
         if effort is not None and verdict in ("accepted", "unchanged"):
@@ -385,6 +405,7 @@ def run(
         and allocation.has_ranking(allocator)
         and (pace is None or pace.counts)
     )
+    detailed = feedback and allocation.has_progress(allocator)
     judge = Judge(feedback=feedback)
     coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
     for _ in range(budget):
@@ -483,7 +504,9 @@ def run(
                     score = allocation.priority(
                         mode,
                         family(s.case),
-                        allocation.features(s, structure=mode == "learned", feedback=feedback),
+                        allocation.features(
+                            s, structure=mode == "learned", feedback=feedback, detailed=detailed
+                        ),
                         allocator,
                         prior_only=not feedback,
                     )

@@ -57,6 +57,7 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
         "rank-1": ranking.fit(data, horizon=1),
         "rank-3": ranking.fit(data),
         "rank-3-deep": ranking.fit(data, depth=4),
+        "rank-1-deep": ranking.fit(data, horizon=1, depth=4),
         "visit-3": ranking.fit(data, pairwise=False),
     }
     scores = {k: {} for k in candidates}

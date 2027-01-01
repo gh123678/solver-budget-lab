@@ -33,6 +33,18 @@ FIELDS = (*SCHEDULE_FIELDS, "wide_exchange_ready")
 RANK_FORMAT = "optia-rank-1"
 FEEDBACK_FIELDS = (*FIELDS, "progress_1", "progress_2", "progress_3", "progress_4")
 RANK_FIELDS = (*FEEDBACK_FIELDS, "prior_score")
+PROGRESS_FORMAT = "optia-rank-2"
+ROUTE_FIELDS = (
+    "route_changes",
+    "change_limit",
+    "checked_groups",
+    "bridge_stalled",
+    "polished",
+    "link_misses",
+    "spread_ready",
+)
+PROGRESS_FIELDS = (*FEEDBACK_FIELDS, *ROUTE_FIELDS)
+EXTENDED_FIELDS = (*RANK_FIELDS, *ROUTE_FIELDS)
 RATE = 0.35
 EDITS = {
     "schedule": ("rebalance", "move", "swap", "two_for_one", "redistribute"),
@@ -62,7 +74,22 @@ def _first_repair(s):
     return s.specialist
 
 
-def next_action(s: State) -> Proposal | None:
+def _spread_ready(s):
+    """Try one alternate construction after a stalled repair on a regular map."""
+    if not s.history:
+        return False
+    last = s.history[-1]
+    return (
+        last["operation"] in ("cross_links", "resume_links")
+        and last["verdict"] == "unchanged"
+        and "spread_path" not in s.tried
+        and "farthest_insert" not in s.tried
+        and s.use_bridges
+        and s.case._violations == 0
+    )
+
+
+def next_action(s: State, *, allow_spread=True) -> Proposal | None:
     """Only the task order varies between allocators, never the available work."""
     if s.complete or (s.best is not None and s.best == s.limit):
         return None
@@ -81,6 +108,8 @@ def next_action(s: State) -> Proposal | None:
             return Proposal("restart", "farthest_insert", False, 0.0)
         if k == "knapsack" and _balance_ready(s):
             return Proposal("refiner", "balanced_exchange", True, 0.0, s.stale + 1)
+        if k == "tour" and allow_spread and _spread_ready(s):
+            return Proposal("restart", "spread_path", False, 0.0)
         for op in EDITS[k]:
             if (
                 op == "move"
@@ -96,6 +125,11 @@ def next_action(s: State) -> Proposal | None:
                 else:
                     continue
             if op == "pair_move" and s.use_bridges and len(s.solution) > 18:
+                if "resume_links" in s.attempted_edits:
+                    continue
+                checked = s.history[-1].get("checked_groups", 0)
+                if checked and not s.stale:
+                    return Proposal("refiner", "resume_links", True, 0.0, checked + 1)
                 op = "cross_links"
             if op == "exchange" and len(s.case.items) >= 20:
                 op = "wide_exchange"
@@ -104,6 +138,17 @@ def next_action(s: State) -> Proposal | None:
     for name in STATIC[k]:
         if name == "savings" and len(s.case.distances) > 18:
             name = "cross_path" if s.use_bridges else "priced_path"
+        if (
+            name == "farthest_insert"
+            and "spread_path" in s.tried
+            and any(
+                row["operation"] == "spread_path"
+                and row["verdict"] in ("accepted", "unchanged")
+                for row in s.history
+            )
+        ):
+            # The restart polished this very construction monotonically.
+            continue
         if name == "subset_fit" and s.use_counts:
             name = "partition_fit" if repack.suitable(s.case) else "bounded_fit"
         if name not in s.tried:
@@ -130,7 +175,7 @@ def _structure(s, kind, n):
     return (s.case.capacity / sum(weights), len(s.solution) / n, max(weights) / s.case.capacity)
 
 
-def features(s: State, structure=True, *, feedback=False):
+def features(s: State, structure=True, *, feedback=False, detailed=False):
     visits = len(s.history)
     old = s.history[-2]["best"] if visits > 1 else None
     first = s.history[0]["best"]
@@ -159,7 +204,28 @@ def features(s: State, structure=True, *, feedback=False):
         + _structure(s, k, n)
         + (int(op in ("item_count", "equal_load")), int(op == "group_swap"), int(window))
     )
-    return old + _feedback(s, k, n) if feedback else old
+    if not feedback:
+        return old
+    result = old + _feedback(s, k, n)
+    return result + _trace_features(s) if detailed else result
+
+
+def _trace_features(s):
+    """What the last paid route operation checked and how it stopped."""
+    row = s.history[-1]
+    if "bridge_moves" not in row:
+        return (0,) * len(ROUTE_FIELDS)
+    changes = row["link_moves"] + row["simple_moves"] + row["bridge_moves"]
+    limit = 9 if row["operation"] in ("cross_path", "spread_path") else 4
+    return (
+        changes,
+        int(changes == limit),
+        row.get("checked_groups", 0),
+        int(row["bridge_stalled"]),
+        int(row["polished"]),
+        row["link_misses"],
+        int(_spread_ready(s)),
+    )
 
 
 def _feedback(s, kind, n):
@@ -171,7 +237,8 @@ def _feedback(s, kind, n):
             or s.quick_route
             or "pair_move" in s.attempted_edits
             or "cross_links" in s.attempted_edits
-            or s.program.base not in ("savings", "priced_path", "cross_path")
+            or "resume_links" in s.attempted_edits
+            or s.program.base not in ("savings", "priced_path", "cross_path", "spread_path")
         ):
             return (0, 0, 0, 0)
         row = s.history[-1]
@@ -209,7 +276,17 @@ def _feedback(s, kind, n):
 
 
 def has_ranking(policy):
-    return policy.get("format") == RANK_FORMAT
+    return policy.get("format") in (RANK_FORMAT, PROGRESS_FORMAT)
+
+
+def has_progress(policy):
+    return policy.get("format") == PROGRESS_FORMAT
+
+
+def rank_inputs(x, score):
+    # Keep the prior score in the same column in both policy formats.
+    n = len(FEEDBACK_FIELDS)
+    return (*x[:n], score, *x[n:])
 
 
 def leaf(node, x):
@@ -241,9 +318,14 @@ def priority(mode, kind, x, policy=None, *, prior_only=False):
     score = (node + 0.0005) * recent**0.1 / (tail * tail)
     if prior_only or not has_ranking(policy):
         return score
-    if len(x) != len(FEEDBACK_FIELDS):
-        raise ValueError("Missing feedback for ranking")
-    inputs = (*x, score)
+    if has_progress(policy):
+        if len(x) != len(PROGRESS_FIELDS):
+            raise ValueError("Missing route feedback for ranking")
+        inputs = rank_inputs(x, score)
+    else:
+        if len(x) not in (len(FEEDBACK_FIELDS), len(PROGRESS_FIELDS)):
+            raise ValueError("Missing feedback for ranking")
+        inputs = (*x[: len(FEEDBACK_FIELDS)], score)
     for layer in policy["layers"][kind]:
         score = adjust(score, layer, inputs)
     return score
@@ -284,6 +366,7 @@ def validate(policy):
     if not isinstance(policy, dict) or policy.get("format") not in (
         "optia-gain-1",
         RANK_FORMAT,
+        PROGRESS_FORMAT,
     ):
         raise ValueError("Invalid allocator schema")
     ranking = has_ranking(policy)
@@ -291,7 +374,7 @@ def validate(policy):
     fields = (list(CLASSIC_FIELDS), list(PRIOR_FIELDS), list(SCHEDULE_FIELDS), list(FIELDS))
     if ranking:
         keys.add("layers")
-        fields = (list(RANK_FIELDS),)
+        fields = (list(EXTENDED_FIELDS if has_progress(policy) else RANK_FIELDS),)
     if (
         policy.keys() != keys
         or policy["fields"] not in fields
@@ -316,7 +399,7 @@ def validate(policy):
             raise ValueError("Invalid ranking layers")
         for trees in layers.values():
             for tree in trees:
-                _check_node(tree, len(RANK_FIELDS), correction=True)
+                _check_node(tree, len(policy["fields"]), correction=True)
     ids = policy["training_ids"]
     if (
         not isinstance(ids, list)

@@ -38,7 +38,7 @@ def observe(task, depth=DEPTH):
             break
         before = state.best
         if before is not None:
-            xs.append(features(state, feedback=True))
+            xs.append(features(state, feedback=True, detailed=True))
         result = judge.trial(state, action, None, perf_counter_ns)
         if result["verdict"] not in ("accepted", "unchanged"):
             raise ValueError("Invalid rollout")

@@ -65,7 +65,11 @@ class _Path:
             if row["verdict"] not in ("accepted", "unchanged") or s.best is None:
                 raise ValueError("Invalid verification trial")
             self.next = allocation.next_action(s)
-            inputs = allocation.features(s, feedback=True) if self.next is not None else None
+            inputs = (
+                allocation.features(s, feedback=True, detailed=True)
+                if self.next is not None
+                else None
+            )
             event = Event(
                 s.task.name,
                 action.operation,
@@ -114,7 +118,9 @@ class Comparison:
         width = 6
         if mode == "learned":
             width = len(
-                allocation.FEEDBACK_FIELDS
+                allocation.PROGRESS_FIELDS
+                if allocation.has_progress(weights)
+                else allocation.FEEDBACK_FIELDS
                 if allocation.has_ranking(weights)
                 else allocation.FIELDS
             )

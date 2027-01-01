@@ -22,9 +22,11 @@ def repair_ns(case, op):
         n = len(case.distances)
         if op in ("savings", "priced_path", "cross_path", "farthest_insert", "cheapest_insert"):
             return 85_000 + 480 * n * n
+        if op == "spread_path":
+            return 140_000 + 7400 * n + 150 * n * n
         if op == "two_opt":
             return 70_000 + 7900 * n
-        if op == "cross_links":
+        if op in ("cross_links", "resume_links"):
             return 295_000 + 7300 * n
         if op == "pair_move":
             return 215_000 + 4800 * n
@@ -184,6 +186,11 @@ class Pace:
             return proposal
 
         available = (deadline - clock()) / self.scale - 33_000
+        if proposal.operation == "spread_path" and available < repair_ns(s.case, "spread_path"):
+            proposal = allocation.next_action(s, allow_spread=False)
+            if proposal is None:
+                self.blocked += 1
+                return None
         if proposal.operation == "two_opt" and s.quick_route and len(s.history) == 1:
             n = len(s.case.distances)
             self.polish = max(0, self.polish - hints(s.case)[2])

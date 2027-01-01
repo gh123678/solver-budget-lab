@@ -36,6 +36,7 @@ def prepare(batches, anchor):
         raise ValueError("Expected the frozen prior")
     ids = set(anchor["training_ids"])
     data = Training(deepcopy(anchor["trees"]), [], [], [], {k: [] for k in FAMILIES}, [], [])
+    width = None
     for batch in batches:
         paths = []
         for t in batch:
@@ -50,8 +51,12 @@ def prepare(batches, anchor):
                 raise ValueError("Invalid trajectory")
             live = []
             for i, x in enumerate(t.observations):
+                if width is None:
+                    width = len(x)
                 if (
-                    len(x) != len(allocation.FEEDBACK_FIELDS)
+                    width
+                    not in (len(allocation.FEEDBACK_FIELDS), len(allocation.PROGRESS_FIELDS))
+                    or len(x) != width
                     or x[1] != i + 1
                     or not all(isfinite(value) and value >= 0 for value in x)
                 ):
@@ -60,7 +65,7 @@ def prepare(batches, anchor):
                 pos = len(data.inputs)
                 live.append(pos)
                 data.kinds[t.kind].append(pos)
-                data.inputs.append((*x, score))
+                data.inputs.append(allocation.rank_inputs(x, score))
                 data.prior.append(score)
                 data.gains.append(t.rewards[i : i + 3])
             paths.append(live)
@@ -123,6 +128,8 @@ def fit(data: Training, *, horizon=3, depth=3, pairwise=True):
         or type(pairwise) is not bool
     ):
         raise ValueError("Unsupported ranking recipe")
+    detailed = bool(data.inputs) and len(data.inputs[0]) == len(allocation.EXTENDED_FIELDS)
+    fields = allocation.EXTENDED_FIELDS if detailed else allocation.RANK_FIELDS
     targets = [
         max(gain / j for j, gain in enumerate(accumulate(row[:horizon]), 1))
         for row in data.gains
@@ -139,7 +146,7 @@ def fit(data: Training, *, horizon=3, depth=3, pairwise=True):
             ]
             minimum = 46 if depth == 3 else 40
             tree = (
-                learning._tree(rows, depth, minimum, len(allocation.RANK_FIELDS))
+                learning._tree(rows, depth, minimum, len(fields))
                 if len(rows) >= minimum
                 else 0.0
             )
@@ -148,8 +155,8 @@ def fit(data: Training, *, horizon=3, depth=3, pairwise=True):
                 scores[j] = allocation.adjust(scores[j], tree, data.inputs[j])
     return allocation.validate(
         {
-            "format": allocation.RANK_FORMAT,
-            "fields": list(allocation.RANK_FIELDS),
+            "format": allocation.PROGRESS_FORMAT if detailed else allocation.RANK_FORMAT,
+            "fields": list(fields),
             "horizon": horizon,
             "depth": learning.DEPTH,
             "trees": deepcopy(data.trees),

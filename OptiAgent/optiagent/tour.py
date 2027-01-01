@@ -299,6 +299,12 @@ def construct(case: Tour, method: str) -> Route:
         return _cheapest_insert(d)
     remaining = list(range(1, len(d)))
     route = [0]
+    if method == "nearest":
+        # Pick the first minimum in the live city order, preserving the tie
+        # rule. On long rows itemgetter avoids a key callback per distance.
+        while len(remaining) > 24:
+            costs = itemgetter(*remaining)(d[route[-1]])
+            route.append(remaining.pop(costs.index(min(costs))))
     if method == "farthest_insert":
         nearest = list(d[0])
     while remaining:
@@ -646,6 +652,16 @@ def improve(case: Tour, incumbent: Route, edit: str, step: int) -> Route:
     _check_step(step)
     length(case, incumbent)
     d = case.distances
+    if edit == "short_polish":
+        if step > 8:
+            raise ValueError("Invalid number of short route reversals")
+        route = incumbent
+        for index in range(1, step + 1):
+            changed = _two_opt(d, route, index)
+            if changed is route:
+                break
+            route = changed
+        return route
     if edit == "two_opt":
         return _polish(d, incumbent, step)
     if edit == "swap":

@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from heapq import heappop, heappush
 from time import perf_counter_ns
 
-from . import allocation, knapsack, packing, structured, tour
+from . import allocation, knapsack, pacing, packing, structured, tour
 from .agents import STATIC, Council, Proposal, State
 from .domain import Task, better, bound, family, library, measure, signature
 from .model import predict
@@ -26,6 +26,17 @@ class Run:
     stop: str
     trace: list[dict]
     advisor_stats: dict
+    time_limit_ns: int | None = None
+    deferred: int = 0
+
+    def timing(self):
+        if self.time_limit_ns is None:
+            return {}
+        return {
+            "limit_ns": self.time_limit_ns,
+            "overrun_ns": max(0, self.elapsed_ns - self.time_limit_ns),
+            "deferred": self.deferred,
+        }
 
     def checked(self):
         for s in self.states:
@@ -50,6 +61,7 @@ class Run:
             "elapsed_ns": self.elapsed_ns,
             "stop": self.stop,
             "advisor": self.advisor_stats,
+            **({"timing": self.timing()} if self.time_limit_ns is not None else {}),
             "results": [
                 {
                     "name": s.task.name,
@@ -298,9 +310,8 @@ def run(
     adaptive = mode in ("B", "C", "D") or ranked
     repairs = mode in ("C", "D")
     exhausted = False
-    coverage = (
-        _Coverage(states[:budget]) if (mode == "D" or ranked) and deadline is not None else None
-    )
+    pace = pacing.Pace(states[:budget]) if ranked and deadline is not None else None
+    coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
     for _ in range(budget):
         if deadline is not None and clock() >= deadline:
             stop = "time"
@@ -308,26 +319,21 @@ def run(
         while queue:
             _, _, _, index = heappop(queue)
             s = states[index]
-            if s.quick_route:
-                # Spend on the stronger bound only when this route gets another turn.
-                s.quick_route = False
-                if s.best == s.full_limit:
-                    continue
-            if coverage is not None and s.estimate is None:
-                quick = coverage.propose(s, deadline - clock())
-                if quick is not None:
-                    s.quick_route = bool(
-                        ranked
-                        and quick.operation == "nearest"
-                        and isinstance(s.case, tour.Tour)
-                        and len(s.case.distances) > 18
-                    )
-                    options = [quick]
-                    break
+            if pace and pace.blocked and clock() >= deadline:
+                stop = "time"
+                options = []
+                break
             if ranked:
-                proposal = allocation.next_action(s)
+                proposal = (
+                    pace.propose(s, deadline, clock) if pace else allocation.next_action(s)
+                )
                 options = [proposal] if proposal else []
             else:
+                if coverage is not None and s.estimate is None:
+                    quick = coverage.propose(s, deadline - clock())
+                    if quick is not None:
+                        options = [quick]
+                        break
                 if mode not in ("baseline", "static") and s.estimate is None:
                     s.estimate = predict(s.case, model)
                 options = council.proposals(s, mode)
@@ -336,7 +342,9 @@ def run(
             # Specialist feedback may reorder options but cannot add any.
             exhausted = True
         else:
-            stop = "exhausted" if exhausted else "bound"
+            stop = "time" if pace and pace.blocked else "exhausted" if exhausted else "bound"
+            break
+        if not options:
             break
         if deadline is not None and clock() >= deadline:
             stop = "time"
@@ -370,6 +378,8 @@ def run(
         if result is None:
             stop = "time"
             break
+        if pace and len(s.history) == 1:
+            pace.observe(result["solver_check_ns"])
         council.specialist.observe(s, action, result["gain"])
         trace.append(
             {
@@ -379,7 +389,7 @@ def run(
                 "offered": [vars(o).copy() for o in options],
                 "edit": action.edit,
                 "step": action.step,
-                **({"bound_used": "outgoing"} if s.quick_route else {}),
+                **({"bound_used": s.quick_route} if s.quick_route else {}),
                 **result,
             }
         )
@@ -391,24 +401,26 @@ def run(
         elif budget > len(states) and len(trace) < budget and s.best != s.limit:
             depth = len(s.history)
             if ranked:
-                score = (
-                    allocation.priority(
+                if pace and s.quick_route and depth == 1:
+                    # Rushed routes get one repair before lower priority edits.
+                    score = 2.0 + (0.5 if s.quick_route == "unit_edges" else s.gap)
+                elif s.best is not None:
+                    score = allocation.priority(
                         mode,
                         family(s.case),
                         allocation.features(s, structure=mode == "learned"),
                         allocator,
                     )
-                    if s.best is not None
-                    else 2.0
-                )
+                else:
+                    score = 2.0
                 trace[-1]["next_priority"] = score
                 rank = (1, -score)
             else:
                 rank = (1, -s.priority(repairs)) if adaptive else (depth, 0.0)
             heappush(queue, (*rank, depth, index))
-    if coverage is not None and ranked:
+    if pace:
         for state in states:
-            state.quick_route = False
+            state.quick_route = None
     token_end = getattr(advisor, "tokens", 0)
     tokens = (
         (None if token_start is None or token_end is None else token_end - token_start)
@@ -423,4 +435,6 @@ def run(
         stop,
         trace,
         {"calls": calls, "fallbacks": failures, "tokens": tokens},
+        None if deadline is None else deadline - started,
+        pace.blocked if pace else 0,
     )

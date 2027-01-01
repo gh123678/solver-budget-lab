@@ -1,4 +1,4 @@
-# OptiAgent 0.9.0
+# OptiAgent 0.10.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -58,10 +58,10 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 ### 本地继续训练
 
 ```bash
-python -B -m optiagent learn --workspace runs/learning-v9 --through 4 --size 96 --series 8 --start-allocator optiagent/allocator.json
+python -B -m optiagent learn --workspace runs/learning-v10 --through 4 --size 96 --series 9 --start-allocator optiagent/allocator.json
 ```
 
-以上命令以 0.8 版保留的分配策略为起点，复现本版的四轮候选筛选。首次运行时，`--start-allocator` 指定的模型会保存在实验目录的 `initial.json`。候选未通过筛选时保留当前模型。续跑可以省略 `--start-allocator`，程序会读回保存的起点，并核对它是否与最初的设置一致。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
+以上命令从 0.9 版保留的分配策略开始，复现四轮不计时的候选筛选。限时调度使用当前批次内的耗时，不把计时噪声拿来训练分配模型。首次运行时，`--start-allocator` 指定的模型会保存在实验目录的 `initial.json`。候选未通过筛选时保留当前模型。续跑可以省略 `--start-allocator`，程序会读回保存的起点，并核对它是否与最初的设置一致。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
 
 1. **定位失误。** 在训练集上，每题构造一个解并最多再试 12 次。每一步都用求解时相同的验算器。用动态规划回看实际测过的步骤，在额外 3、6、12 次机会下找出可以改进最多的分配。这只衡量已测步骤中的机会损失。训练和回放消耗单独统计。
 2. **提出改进。** 从训练中的背包扩大交换记录估计收益。有至少 32 条可用记录才允许调整该操作的优先级。比较向前看 1 步和 3 步的模型，以及是否给失误最大的四分之一训练批次三倍权重。下一轮可重用部分困难训练批次。开发集和验证集都不能加入训练。
@@ -71,7 +71,7 @@ python -B -m optiagent learn --workspace runs/learning-v9 --through 4 --size 96 
 每轮保留 `proposal.json`、`allocator.json` 和 `outcome.json`。运行结束时显示的路径指向选中模型。有候选落选时，最后一轮文件可能与选中模型不同。下列命令演示如何指定一个快照试跑。训练不会修改程序自带的模型，也不会启用定时任务或推送文件。
 
 ```bash
-python -B -m optiagent demo --allocator runs/learning-v9/initial.json --trace
+python -B -m optiagent demo --allocator runs/learning-v10/initial.json --trace
 ```
 
 ### 限时运行
@@ -80,7 +80,15 @@ python -B -m optiagent demo --allocator runs/learning-v9/initial.json --trace
 python -B -m optiagent solve examples/batch.json --budget 30 --time-ms 3 --trace
 ```
 
-D 和四种分配策略按剩余题数和输入规模估计首轮用时。时间紧时，日志中的 `coverage` 表示这次先跳过模型预测，用较快的方法给出可行解。大图在分配策略的快速首轮用每座城市的最短出边之和作下界，日志标为 `bound_used=outgoing`。轮到再次修复或结束后复测时再计算完整下界，初次提交前仍会检查所有城市和返回起点的路程。若还有时间，会继续安排修复。这些操作都计入预算。估计基于开发机耗时，无法保证每道题都能在截止前完成，部分解的质量也可能降低。
+D 和四种分配策略都会给首轮预留时间。日志中的 `coverage` 表示本次用了较快的构造方法。新调度逻辑用于 `gap`、`recent`、`focus` 和 `learned` 的限时运行。它根据题目规模估算耗时，再用本批首轮尝试的实测时间调整。未指定 `--time-ms` 时不启用这套逻辑。
+
+- 排程的 `quick_balance` 先按作业时长从大到小分配，再尝试把峰值负载转移到较空闲的机器上。最多尝试 20 轮、检查 1,400 对作业。只有全局峰值下降才保留交换。
+- 大于 18 座城市的路线可以先用最近邻构造。单题的 `bound_used=outgoing` 使用各城市最小出边之和。批量赶时间时，`unit_edges` 使用城市数作为下界，因为每条边的长度都是正整数。两者都检查全部城市和返回起点的路程。最终复查使用完整下界。
+- `short_polish` 只做 1 到 8 次局部路线翻转尝试。保存的计划中包含选定的次数，重放时不依赖原机器的时钟。
+
+限时是软限制。预计来不及完成的操作可以跳过，耗时超出限制的候选不会替换已有解。一次操作无法被强行中断，输出仍可能晚于指定时刻。不同机器或负载下的结果可能不同。输入解析、模型读取、最终独立重放和导出不计入搜索时间。
+
+`--out` 保存的限时搜索结果包含 `timing`。`deferred` 是因时间不足未启动的操作数，`overrun_ns` 是搜索实际超出预算的纳秒数。另看 `late` 判断是否启动了超时的尝试。限时 `bench` 的汇总还包含 `p95_overrun_ms`，即各批超时量的第 95 百分位。
 
 背包方法 `branch` 最多探索 64 个分支节点。每次调用算一次尝试，`branches` 记录实际展开的节点数。只有搜索已排除所有更优解、候选通过检查且及时返回，才会标记 `branch_complete` 并停止给这道题分配次数。
 

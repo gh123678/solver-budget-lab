@@ -365,6 +365,9 @@ def _pack(case: knapsack.Bag, method: str) -> Answer:
 
 
 def construct(case: Case, method: str, *, stats: knapsack.BranchStats | None = None) -> Answer:
+    # This timed start is replayable without changing the learned method list.
+    if method == "quick_balance" and isinstance(case, scheduling.Instance):
+        return scheduling.quick_balance(case)
     if method not in methods(case):
         raise ValueError(f"unknown construction method {method!r}")
     if isinstance(case, scheduling.Instance):

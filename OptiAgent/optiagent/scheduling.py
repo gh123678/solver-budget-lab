@@ -43,7 +43,7 @@ def _list_schedule(case: Instance, order: list[int]) -> Assignment:
     loads = [0] * case.machines
     assignment = [0] * len(case.jobs)
     for job in order:
-        machine = min(range(case.machines), key=loads.__getitem__)
+        machine = loads.index(min(loads))
         assignment[job] = machine
         loads[machine] += case.jobs[job]
     return tuple(assignment)
@@ -56,6 +56,76 @@ def in_order(case: Instance) -> Assignment:
 def longest_first(case: Instance) -> Assignment:
     order = sorted(range(len(case.jobs)), key=lambda i: -case.jobs[i])
     return _list_schedule(case, order)
+
+
+def quick_balance(case: Instance) -> Assignment:
+    """Bounded exchanges for a time-constrained first pass.
+
+    Moving net load d from the heaviest machine to another one reduces
+    the maximum of this pair by min(d, gap-d). The pair must improve
+    even when a third machine keeps the global peak unchanged.
+    """
+    rounds, limit, peers = 20, 1400, 12
+    jobs, m = case.jobs, case.machines
+    initial = longest_first(case)
+    if m >= len(jobs) or m < 2:
+        return initial
+    parts = [[] for _ in range(m)]
+    load = [0] * m
+    for i, dest in enumerate(initial):
+        parts[dest].append(i)
+        load[dest] += jobs[i]
+    target = case.lower_bound
+    begin = max(load)
+    for _ in range(rounds):
+        peak = max(load)
+        if peak <= target:
+            break
+        source = load.index(peak)
+        best = 0
+        # A peer closer in load cannot beat this reduction.
+        for dest in sorted(range(m), key=load.__getitem__)[:peers]:
+            gap = peak - load[dest]
+            if gap < 2 * (best + 1):
+                break
+            for a in parts[source]:
+                left = jobs[a]
+                if left <= best:
+                    continue
+                if left < gap - best:
+                    best = min(left, gap - left)
+                    mark = a, None, dest, left
+                for b in parts[dest]:
+                    amount = left - jobs[b]
+                    if best < amount < gap - best:
+                        best = min(amount, gap - amount)
+                        mark = a, b, dest, amount
+                    limit -= 1
+                    if not limit:
+                        break
+                if not limit:
+                    break
+            if not limit:
+                break
+        if not best:
+            break
+        a, b, dest, amount = mark
+        parts[source].remove(a)
+        parts[dest].append(a)
+        if b is not None:
+            parts[dest].remove(b)
+            parts[source].append(b)
+        load[dest] += amount
+        load[source] -= amount
+        if not limit:
+            break
+    if max(load) >= begin:
+        return initial
+    plan = [0] * len(jobs)
+    for dst, part in enumerate(parts):
+        for i in part:
+            plan[i] = dst
+    return tuple(plan)
 
 
 def local_search(case: Instance) -> Assignment:

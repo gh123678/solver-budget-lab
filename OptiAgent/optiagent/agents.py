@@ -53,7 +53,7 @@ class State:
     stale: int = 0
     exchange_complete: bool = False
     branch_complete: bool = False
-    quick_route: bool = False
+    quick_route: str | None = None
     count_complete: bool = False
 
     @property
@@ -75,6 +75,8 @@ class State:
     @property
     def limit(self):
         if self.quick_route:
+            if self.quick_route == "unit_edges":
+                return len(self.case.distances)
             return self.case.outgoing_bound
         return self.full_limit
 

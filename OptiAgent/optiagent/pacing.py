@@ -1,0 +1,152 @@
+"""Causal estimates for optional timed search. The judge still checks real time."""
+
+from . import allocation, knapsack, tour
+from .agents import Proposal
+
+
+def hints(case):
+    """Estimated first trial cost in ns, fast and standard, plus room for a repair."""
+    if isinstance(case, tour.Tour):
+        n = len(case.distances)
+        return (25_000 + 66 * n * n, 65_000 + 490 * n * n, 38_000 + 2800 * n)
+    if isinstance(case, knapsack.Bag):
+        n = len(case.items)
+        return (23_000 + 720 * n, 78_000 + 2400 * n, 0)
+    n, m = len(case.jobs), case.machines
+    extra = max(0, m - 4) if n > m else 0
+    return (20_000 + 590 * n, 80_000 + n * (3050 + 2750 * extra), 0)
+
+
+def repair_ns(case, op):
+    if isinstance(case, tour.Tour):
+        n = len(case.distances)
+        if op in ("savings", "farthest_insert", "cheapest_insert"):
+            return 85_000 + 480 * n * n
+        if op == "two_opt":
+            return 70_000 + 7900 * n
+        if op == "pair_move":
+            return 215_000 + 4800 * n
+        return 80_000 + 3400 * n
+    if isinstance(case, knapsack.Bag):
+        n = len(case.items)
+        if op == "wide_exchange":
+            return 590_000
+        if op == "balanced_exchange":
+            return 1_500_000
+        if op == "item_count":
+            return 90_000 + 3800 * n
+        return 110_000 + 2100 * n
+    n = len(case.jobs)
+    if op == "group_swap":
+        return 140_000 + 15100 * n
+    if op == "equal_load":
+        return 100_000 + 18_000 * n
+    if op in ("rebalance", "subset_fit"):
+        return 250_000 + 950 * n * min(case.machines, n)
+    return 95_000 + 4600 * n
+
+
+class Pace:
+    """Reserve fast starts and select one replayable operation at a time.
+
+    The estimates are rounded first-pass and edit costs in nanoseconds,
+    calibrated on development batches. A moving ratio adapts to a faster
+    or slower processor. We never measure a trial before assigning it.
+    """
+
+    def __init__(self, states):
+        self.fast = self.full = self.polish = 0
+        for s in states:
+            low, high, spare = hints(s.case)
+            self.fast += low
+            self.full += high
+            self.polish += spare
+        self.multiple = len(states) > 1
+        self.scale = 1.0
+        self.samples = self.hint = self.blocked = 0
+
+    def observe(self, elapsed):
+        """Update after a first attempt. A static clock conveys no timing data."""
+        if self.hint and elapsed > 0:
+            ratio = max(0.72, min(2.5, elapsed / self.hint))
+            self.scale = 0.75 * self.scale + 0.25 * ratio
+            self.samples += 1
+        self.hint = 0
+
+    def _start(self, s, remaining):
+        case = s.case
+        low, high, spare = hints(case)
+        # A deferred task can make room for a task outside the original
+        # trial quota. Never reserve a negative amount for such extra tasks.
+        self.full = max(0, self.full - high)
+        self.fast = max(0, self.fast - low)
+        free = remaining / self.scale
+        route = isinstance(case, tour.Tour)
+        if route and self.multiple and len(case.distances) > 18:
+            low = 22_000 + 42 * len(case.distances) ** 2
+        if self.samples and free < 0.64 * low:
+            self.polish = max(0, self.polish - spare)
+            self.blocked += 1
+            return None
+
+        quick = free < self.fast + high + self.polish
+        if route:
+            quick = quick or free < self.full + high
+            op = "nearest"
+            if not quick:
+                self.polish = max(0, self.polish - spare)
+            elif len(case.distances) > 18:
+                # Every edge in this domain has positive integer length.
+                s.quick_route = "unit_edges" if self.multiple else "outgoing"
+        elif isinstance(case, knapsack.Bag):
+            op = "density"
+        else:
+            # A full subset search may need several fills for every machine.
+            # Use a bounded exchange when the simplest schedule leaves room.
+            if case.machines >= 6:
+                quick = quick or free < self.full + high + self.polish
+            medium = 55_000 + 1920 * len(case.jobs)
+            if quick and free > self.fast + medium + min(225_000, self.polish):
+                self.hint = medium
+                return Proposal("coverage", "quick_balance", False, 0.0)
+            op = "longest"
+        self.hint = low if quick else high
+        if quick:
+            return Proposal("coverage", op, False, 0.0)
+        return allocation.next_action(s)
+
+    def propose(self, s, deadline, clock):
+        if not s.history:
+            return self._start(s, deadline - clock())
+        if s.quick_route and (len(s.history) > 1 or not self.samples):
+            # Defer the spanning tree until the next visit after a quick
+            # repair. Final independent validation always uses the full bound.
+            cost = 50_000 + 275 * len(s.case.distances) ** 2
+            if self.samples and deadline - clock() < cost * self.scale:
+                self.blocked += 1
+                return None
+            s.quick_route = None
+            if s.best == s.full_limit:
+                return None
+        if len(s.history) == 1 and s.program and s.program.base == "nearest":
+            proposal = Proposal("refiner", "two_opt", True, 0.0)
+        else:
+            proposal = allocation.next_action(s)
+        if proposal is None or not self.samples:
+            return proposal
+
+        available = (deadline - clock()) / self.scale - 33_000
+        if proposal.operation == "two_opt" and s.quick_route and len(s.history) == 1:
+            n = len(s.case.distances)
+            self.polish = max(0, self.polish - hints(s.case)[2])
+            available -= min(self.polish, max(0, available * 0.52))
+            moves = int((available - 35_000) // (5700 + n * 720))
+            if moves >= 13:
+                return proposal
+            if moves >= 1:
+                # The chosen move count becomes part of the saved program.
+                return Proposal("refiner", "short_polish", True, 0.0, min(moves, 8))
+        elif available >= repair_ns(s.case, proposal.operation):
+            return proposal
+        self.blocked += 1
+        return None

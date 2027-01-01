@@ -86,6 +86,7 @@ def benchmark(
                 "scores": scores,
                 "values": [s.best for s in out.states],
                 "elapsed_ns": out.elapsed_ns,
+                **out.timing(),
                 "attempts": len(out.trace),
                 "failures": sum(x["verdict"] == "rejected" for x in out.trace),
                 "late": sum(x["verdict"] == "late" for x in out.trace),
@@ -105,7 +106,16 @@ def benchmark(
     for j, m in enumerate(strategies):
         rr = [item["runs"][m] for item in records]
         scores = [s for row in rr for s in row["scores"]]
+        timing = {}
+        if time_ms is not None:
+            overruns = sorted(r["overrun_ns"] for r in rr)
+            # Nearest rank, also defined for a single batch.
+            timing = {
+                "p95_overrun_ms": round(overruns[(95 * len(rr) - 1) // 100] / 1.0e6, 4),
+                "deferred": sum(r["deferred"] for r in rr),
+            }
         aggregate[m] = {
+            **timing,
             "mean": round(fmean(scores), 6),
             "feasible": sum(s is not None for row in rr for s in row["values"]),
             "at_optimum": sum(abs(x - 100) < 1.0e-8 for x in scores),

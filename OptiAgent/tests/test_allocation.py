@@ -124,10 +124,10 @@ class AllocationTests(TestCase):
             api = domain.library(task.case)
             original = api.construct
 
-            def fail_once(case, method, original=original):
-                if method == "savings":
+            def fail_once(case, method, original=original, **kwargs):
+                if method in ("savings", "priced_path"):
                     return ()
-                return original(case, method)
+                return original(case, method, **kwargs)
 
             with patch.object(api, "construct", side_effect=fail_once):
                 r = self.live((task,), mode, 2)

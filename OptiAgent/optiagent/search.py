@@ -85,6 +85,9 @@ class Run:
 class Judge:
     """Independently validate a proposal, then commit only strict improvements."""
 
+    def __init__(self, *, feedback=False):
+        self.feedback = feedback
+
     def trial(self, s: State, action: Proposal, deadline, clock):
         start = clock()
         if deadline is not None and start >= deadline:
@@ -96,6 +99,7 @@ class Judge:
         stats = None
         window = None
         effort = None
+        progress = None
         error = ""
         if action.edit:
             s.attempted_edits.add(action.operation)
@@ -104,7 +108,20 @@ class Judge:
         try:
             plan = action.program(s.program)
             api = library(s.case)
-            if action.edit and action.operation in ("wide_exchange", "balanced_exchange"):
+            if (
+                self.feedback
+                and api is tour
+                and len(s.case.distances) > 18
+                and action.operation in ("savings", "priced_path", "pair_move")
+            ):
+                progress = tour.Progress()
+                if action.edit:
+                    candidate = api.improve(
+                        s.case, s.solution, action.operation, action.step, progress=progress
+                    )
+                else:
+                    candidate = api.construct(s.case, action.operation, progress=progress)
+            elif action.edit and action.operation in ("wide_exchange", "balanced_exchange"):
                 window = packing.Effort()
                 candidate = api.improve(
                     s.case, s.solution, action.operation, action.step, effort=window
@@ -181,6 +198,8 @@ class Judge:
             "objective": obj,
             "best": s.best,
         }
+        if progress is not None and verdict in ("accepted", "unchanged"):
+            note.update(link_moves=progress.links, simple_moves=progress.simple)
         s.history.append(note)
         return {
             **note,
@@ -299,7 +318,6 @@ def run(
     deadline = None if time_ms is None else started + int(time_ms * 1_000_000)
     states = [State(task, None, use_counts=ranked) for task in tasks]
     council = Council()
-    judge = Judge()
     trace = []
     stop = "budget"
     calls = failures = 0
@@ -315,6 +333,14 @@ def run(
         if ranked and deadline is not None
         else None
     )
+    # Under time pressure use the embedded prior by itself. Feedback and
+    # the six small trees take time that may be needed for first attempts.
+    feedback = (
+        mode == "learned"
+        and allocation.has_ranking(allocator)
+        and (pace is None or pace.counts)
+    )
+    judge = Judge(feedback=feedback)
     coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
     for _ in range(budget):
         if deadline is not None and clock() >= deadline:
@@ -412,8 +438,9 @@ def run(
                     score = allocation.priority(
                         mode,
                         family(s.case),
-                        allocation.features(s, structure=mode == "learned"),
+                        allocation.features(s, structure=mode == "learned", feedback=feedback),
                         allocator,
+                        prior_only=not feedback,
                     )
                 else:
                     score = 2.0

@@ -30,6 +30,10 @@ CLASSIC_FIELDS = (
 PRIOR_FIELDS = (*CLASSIC_FIELDS, "specialist_ready")
 SCHEDULE_FIELDS = (*PRIOR_FIELDS, "group_swap_ready")
 FIELDS = (*SCHEDULE_FIELDS, "wide_exchange_ready")
+RANK_FORMAT = "optia-rank-1"
+FEEDBACK_FIELDS = (*FIELDS, "progress_1", "progress_2", "progress_3", "progress_4")
+RANK_FIELDS = (*FEEDBACK_FIELDS, "prior_score")
+RATE = 0.35
 EDITS = {
     "schedule": ("rebalance", "move", "swap", "two_for_one", "redistribute"),
     "knapsack": ("exchange", "pair_in", "pair_out", "refill", "force"),
@@ -73,6 +77,8 @@ def next_action(s: State) -> Proposal | None:
             if op not in s.attempted_edits:
                 return Proposal("refiner", op, True, 0.0, s.stale + 1)
     for name in STATIC[k]:
+        if name == "savings" and len(s.case.distances) > 18:
+            name = "priced_path"
         if name == "subset_fit" and s.use_counts:
             name = "bounded_fit"
         if name not in s.tried:
@@ -99,7 +105,7 @@ def _structure(s, kind, n):
     return (s.case.capacity / sum(weights), len(s.solution) / n, max(weights) / s.case.capacity)
 
 
-def features(s: State, structure=True):
+def features(s: State, structure=True, *, feedback=False):
     visits = len(s.history)
     old = s.history[-2]["best"] if visits > 1 else None
     first = s.history[0]["best"]
@@ -123,14 +129,74 @@ def features(s: State, structure=True):
         and "wide_exchange" not in s.attempted_edits
         and not _balance_ready(s)
     )
-    return (
+    old = (
         core
         + _structure(s, k, n)
         + (int(op in ("item_count", "equal_load")), int(op == "group_swap"), int(window))
     )
+    return old + _feedback(s, k, n) if feedback else old
 
 
-def priority(mode, kind, x, policy=None):
+def _feedback(s, kind, n):
+    """Use the last paid operation and the incumbent. Never probe an alternative."""
+    c = s.case
+    if kind == "tour":
+        if (
+            n <= 18
+            or s.quick_route
+            or "pair_move" in s.attempted_edits
+            or s.program.base not in ("savings", "priced_path")
+        ):
+            return (0, 0, 0, 0)
+        row = s.history[-1]
+        moves = row.get("simple_moves", 0)
+        links = row.get("link_moves", 0)
+        # Measure pressure left on the *incumbent*. Only the priced
+        # construction and paid repairs have their neighbor lists ready.
+        route = s.solution
+        costs = c._neighbors
+        excess = max(
+            2 * c.distances[v][route[i - 1]] - costs[v][1] - costs[route[i - 1]][1]
+            for i, v in enumerate(route)
+        )
+        return (links, moves, c._violations / n, max(0, excess) / (2 * s.best))
+    if kind == "schedule":
+        jobs = c.jobs
+        total = sum(jobs)
+        loads = [0] * c.machines
+        for m, t in zip(s.solution, jobs, strict=True):
+            loads[m] += t
+        return (
+            total / (c.machines * s.best),
+            min(jobs) * n / total,
+            n * sum(t * t for t in jobs) / (total * total),
+            loads.count(s.best) / c.machines,
+        )
+    weights = [w for w, _ in c.items]
+    used = sum(weights[i] for i in s.solution)
+    return (
+        (c.capacity - used) / c.capacity,
+        min(weights) / max(weights),
+        len(set(weights)) / n,
+        len({v - w for w, v in c.items}) / n,
+    )
+
+
+def has_ranking(policy):
+    return policy.get("format") == RANK_FORMAT
+
+
+def leaf(node, x):
+    while isinstance(node, list):
+        node = node[2 + (x[node[0]] >= node[1])]
+    return node
+
+
+def adjust(score, layer, x):
+    return score * math.exp(RATE * leaf(layer, x))
+
+
+def priority(mode, kind, x, policy=None, *, prior_only=False):
     gap, visits, stalled, last = x[:4]
     simple = gap / (visits**2 * (1 + stalled))
     if mode == "gap":
@@ -142,13 +208,19 @@ def priority(mode, kind, x, policy=None):
         return gap**3 * (1 + min(1.0, 8 * last)) / (visits * (1 + stalled) ** 4)
     if mode != "learned" or policy is None:
         raise ValueError("Missing allocator")
-    node = policy["trees"][kind]
-    while isinstance(node, list):
-        node = node[2 + (x[node[0]] >= node[1])]
+    node = leaf(policy["trees"][kind], x)
     # A weak preference for large, recently productive gaps breaks plateaus.
     # Shrink predictions in the tail beyond the observed rollout horizon.
     tail = max(1.0, visits / policy["depth"])
-    return (node + 0.0005) * recent**0.1 / (tail * tail)
+    score = (node + 0.0005) * recent**0.1 / (tail * tail)
+    if prior_only or not has_ranking(policy):
+        return score
+    if len(x) != len(FEEDBACK_FIELDS):
+        raise ValueError("Missing feedback for ranking")
+    inputs = (*x, score)
+    for layer in policy["layers"][kind]:
+        score = adjust(score, layer, inputs)
+    return score
 
 
 def canonical(data):
@@ -163,11 +235,14 @@ def _valid_number(v):
     return type(v) in (int, float) and 0 <= v <= 1e10 and math.isfinite(v)
 
 
-def _check_node(node, width, level=0):
-    if _valid_number(node) and node <= 100:
+def _check_node(node, width, level=0, *, correction=False):
+    if correction:
+        if type(node) in (float, int) and -3 <= node <= 3:
+            return
+    elif _valid_number(node) and node <= 100:
         return
     if (
-        level >= 8
+        level >= (4 if correction else 8)
         or not isinstance(node, list)
         or len(node) != 4
         or type(node[0]) is not int
@@ -175,17 +250,25 @@ def _check_node(node, width, level=0):
         or not _valid_number(node[1])
     ):
         raise ValueError("Invalid allocator tree")
-    _check_node(node[2], width, level + 1)
-    _check_node(node[3], width, level + 1)
+    _check_node(node[2], width, level + 1, correction=correction)
+    _check_node(node[3], width, level + 1, correction=correction)
 
 
 def validate(policy):
+    if not isinstance(policy, dict) or policy.get("format") not in (
+        "optia-gain-1",
+        RANK_FORMAT,
+    ):
+        raise ValueError("Invalid allocator schema")
+    ranking = has_ranking(policy)
+    keys = {"format", "fields", "depth", "horizon", "trees", "training_ids"}
+    fields = (list(CLASSIC_FIELDS), list(PRIOR_FIELDS), list(SCHEDULE_FIELDS), list(FIELDS))
+    if ranking:
+        keys.add("layers")
+        fields = (list(RANK_FIELDS),)
     if (
-        not isinstance(policy, dict)
-        or policy.keys() != {"format", "fields", "depth", "horizon", "trees", "training_ids"}
-        or policy["format"] != "optia-gain-1"
-        or policy["fields"]
-        not in (list(CLASSIC_FIELDS), list(PRIOR_FIELDS), list(SCHEDULE_FIELDS), list(FIELDS))
+        policy.keys() != keys
+        or policy["fields"] not in fields
         or type(policy["depth"]) is not int
         or not 1 <= policy["depth"] <= 32
         or type(policy["horizon"]) is not int
@@ -195,11 +278,23 @@ def validate(policy):
     ):
         raise ValueError("Invalid allocator schema")
     for tree in policy["trees"].values():
-        _check_node(tree, len(policy["fields"]))
+        _check_node(tree, len(FIELDS) if ranking else len(policy["fields"]))
+    if ranking:
+        layers = policy["layers"]
+        if (
+            not isinstance(layers, dict)
+            or set(layers) != set(FAMILIES)
+            or not all(isinstance(q, list) and 1 <= len(q) <= 8 for q in layers.values())
+            or len({len(q) for q in layers.values()}) != 1
+        ):
+            raise ValueError("Invalid ranking layers")
+        for trees in layers.values():
+            for tree in trees:
+                _check_node(tree, len(RANK_FIELDS), correction=True)
     ids = policy["training_ids"]
     if (
         not isinstance(ids, list)
-        or not 1 <= len(ids) <= 20000
+        or not 1 <= len(ids) <= (24000 if ranking else 20000)
         or not all(isinstance(v, str) and fullmatch("[a-f0-9]{64}", v) for v in ids)
         or ids != sorted(set(ids))
     ):

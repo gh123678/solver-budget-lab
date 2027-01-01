@@ -88,6 +88,26 @@ print(json.dumps(result))
             json.loads(proc.stdout), {s.task.name: list(s.solution) for s in self.run.states}
         )
 
+    def test_exported_large_route_accepts_new_smaller_maps(self):
+        n = 65
+        d = [[abs(i - j) for j in range(n)] for i in range(n)]
+        batch = {"tasks": [{"name": "path", "case": {"distances": d}}]}
+        attempt = run(parse_batch(batch), None, mode="learned", budget=1)
+        plan = attempt.states[0].program
+        self.assertEqual(plan.base, "priced_path")
+        self.program.write_text(render(attempt), encoding="utf-8")
+        for size in (3, 18, 19, 65):
+            new = {
+                "tasks": [
+                    {"name": "path", "case": {"distances": [row[:size] for row in d[:size]]}}
+                ]
+            }
+            result = self.invoke(new)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            path = json.loads(result.stdout)["path"]
+            self.assertEqual(sorted(path), list(range(size)))
+            self.assertEqual(path, list(plan.replay(parse_batch(new)[0].case)))
+
     def test_same_names_allow_new_cases_and_order(self):
         revised = deepcopy(self.raw)
         revised["tasks"][0]["case"] = {"machines": 3, "jobs": [7, 11, 9, 4, 3, 1]}

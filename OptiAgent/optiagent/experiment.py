@@ -7,7 +7,7 @@ from copy import deepcopy
 from math import log
 from statistics import fmean
 
-from . import learning
+from . import learning, ranking
 from .allocation import base_allocator, digest
 from .domain import batch, family, signature
 from .evaluate import paired
@@ -45,7 +45,7 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
     batches = []
     errors = []
     for i in indices:
-        paths = _trajectories("fit", i, ("balanced", "pricing", "noisy", "pricing")[i % 4])
+        paths = _trajectories("fit", i, GROUPS[i % len(GROUPS)])
         batches.append(paths)
         errors.append(learning.misses(paths, incumbent or base))
     training_ids = [t.case_id for paths in batches for t in paths]
@@ -53,14 +53,13 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
     _claim(training_ids, seen)
     seen.update(previous_fit)
     ranked = sorted(range(len(indices)), key=errors.__getitem__, reverse=True)
-    hard = set(ranked[: len(indices) // 4])
-    candidates = {}
-    for horizon in (1, 3):
-        for emphasis in (False, True):
-            name = f"h{horizon}" + ("-hard" if emphasis else "")
-            candidates[name] = learning.fit(
-                batches, horizon, hard if emphasis else (), base=base
-            )
+    data = ranking.prepare(batches, base)
+    candidates = {
+        "rank-1": ranking.fit(data, horizon=1),
+        "rank-3": ranking.fit(data),
+        "rank-3-deep": ranking.fit(data, depth=4),
+        "visit-3": ranking.fit(data, pairwise=False),
+    }
     scores = {k: {} for k in candidates}
     attempts = sum(t.attempts for paths in batches for t in paths)
     train_attempts = attempts

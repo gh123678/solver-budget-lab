@@ -107,17 +107,22 @@ class GroupExchangeTests(TestCase):
         self.assertIsNone(structured.suitable(other))
 
     def test_case_only_selection_and_no_general_priority_drift(self):
-        policy = allocation.default_allocator()
-        base = allocation.base_allocator()
+        policy = allocation.base_allocator()
+        base = {
+            **policy,
+            "fields": list(allocation.SCHEDULE_FIELDS),
+            "trees": {**policy["trees"], "knapsack": policy["trees"]["knapsack"][2]},
+        }
+        allocation.validate(base)
         for group in ("balanced", "noisy", "structured", "short_runs"):
             for task in scenario("probe", 5, group):
                 stream = learning.observe(task)
                 for idx, x in enumerate(stream.observations):
-                    self.assertLessEqual(sum(x[-3:]), 1)
-                    if x[-2]:
+                    self.assertLessEqual(sum(x[9:12]), 1)
+                    if x[10]:
                         self.assertEqual(stream.kind, "schedule")
                         self.assertEqual(idx, 0)
-                    if not x[-1]:
+                    if not x[11]:
                         self.assertEqual(
                             allocation.priority("learned", stream.kind, x, base),
                             allocation.priority("learned", stream.kind, x, policy),

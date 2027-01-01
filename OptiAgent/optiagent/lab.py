@@ -29,6 +29,7 @@ def _revision():
         "portfolio",
         "packing",
         "pacing",
+        "ranking",
         "scenarios",
         "scheduling",
         "search",

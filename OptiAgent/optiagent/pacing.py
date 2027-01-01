@@ -20,7 +20,7 @@ def hints(case):
 def repair_ns(case, op):
     if isinstance(case, tour.Tour):
         n = len(case.distances)
-        if op in ("savings", "farthest_insert", "cheapest_insert"):
+        if op in ("savings", "priced_path", "farthest_insert", "cheapest_insert"):
             return 85_000 + 480 * n * n
         if op == "two_opt":
             return 70_000 + 7900 * n

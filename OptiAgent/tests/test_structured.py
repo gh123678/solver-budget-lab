@@ -159,8 +159,14 @@ class StructuredTests(TestCase):
 
 class SpecializationTests(TestCase):
     def test_legacy_features_and_new_tree_width_are_both_checked(self):
-        old = allocation.base_allocator()
-        self.assertEqual(old["fields"], list(allocation.SCHEDULE_FIELDS))
+        prior = allocation.base_allocator()
+        self.assertEqual(prior["fields"], list(allocation.FIELDS))
+        old = {
+            **prior,
+            "fields": list(allocation.SCHEDULE_FIELDS),
+            "trees": {**prior["trees"], "knapsack": prior["trees"]["knapsack"][2]},
+        }
+        self.assertEqual(allocation.validate(old), old)
         with self.assertRaises(ValueError):
             allocation.validate(
                 {**old, "trees": {**old["trees"], "tour": [len(old["fields"]), 1, 0, 0]}}
@@ -222,7 +228,7 @@ class SpecializationTests(TestCase):
         self.assertEqual(policy["trees"]["tour"], base["trees"]["tour"])
         self.assertEqual(policy["trees"]["schedule"], base["trees"]["schedule"])
         for kind in ("knapsack",):
-            self.assertEqual(policy["trees"][kind][2], base["trees"][kind])
+            self.assertEqual(policy["trees"][kind][2], base["trees"][kind][2])
             self.assertAlmostEqual(policy["trees"][kind][3], 0.06)
             for flag in (0, 1):
                 x = (0.11, 1, 0, 0.0, 0.0, 30, 1.0, 0.0, 0.0, 0, 0, flag)
@@ -239,7 +245,14 @@ class SpecializationTests(TestCase):
         tasks = tuple(
             t for t in scenario("probe", 8, "structured") if t.name.startswith("tour")
         )
-        default = search.run(tasks, None, mode="learned", budget=10)
+        # The legacy prior can vary only on eligible knapsacks.
+        old = allocation.base_allocator()
+        legacy = {
+            **old,
+            "fields": list(allocation.SCHEDULE_FIELDS),
+            "trees": {**old["trees"], "knapsack": old["trees"]["knapsack"][2]},
+        }
+        default = search.run(tasks, None, mode="learned", allocator=legacy, budget=10)
         base = search.run(
             tasks, None, mode="learned", allocator=allocation.base_allocator(), budget=10
         )

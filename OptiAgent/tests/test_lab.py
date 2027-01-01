@@ -76,7 +76,7 @@ class LabTests(TestCase):
                 learning.Stream(
                     k,
                     al.digest([split, index, group, k]),
-                    ((0.25, 1, 0, 0.0, 0.0, 20, 0.1, 0.0, 0.0, 0, 0, 0),),
+                    ((0.25, 1, 0, 0.0, 0.0, 20, 0.1, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0),),
                     (0.02,),
                     2,
                 )

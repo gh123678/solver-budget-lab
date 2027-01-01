@@ -28,7 +28,7 @@ class Stream:
 def observe(task, depth=DEPTH):
     """Pay for an offline rollout. A feature row always precedes its own trial."""
     state = State(task, None, use_counts=True)
-    judge = Judge()
+    judge = Judge(feedback=True)
     xs, ys = [], []
     kind = family(task.case)
     for _ in range(depth + 1):
@@ -37,7 +37,7 @@ def observe(task, depth=DEPTH):
             break
         before = state.best
         if before is not None:
-            xs.append(features(state))
+            xs.append(features(state, feedback=True))
         result = judge.trial(state, action, None, perf_counter_ns)
         if result["verdict"] not in ("accepted", "unchanged"):
             raise ValueError("Invalid rollout")
@@ -95,15 +95,17 @@ def misses(batch, incumbent):
     return max(0.0, fmean(a - b for a, b in zip(ceiling(batch), scores, strict=True)))
 
 
-def _tree(rows, depth=6, minimum=32):
+def _tree(rows, depth=6, minimum=32, width=None):
     """Weighted least squares with minimum raw support on both sides."""
+    if width is None:
+        width = len(FIELDS)
     total = sum(w for _, _, w in rows)
     avg = sum(y * w for _, y, w in rows) / total if total else 0.0
-    if not depth or len(rows) < minimum * 2 or avg == 0:
+    if not depth or len(rows) < minimum * 2 or (avg == 0 and not any(y for _, y, _ in rows)):
         return round(avg, 10)
     best = 0.0
     split = None
-    for j in range(len(FIELDS)):
+    for j in range(width):
         order = sorted((x[j], y, w) for x, y, w in rows)
         count = acc = 0
         for i, (v, y, w) in enumerate(order):
@@ -119,7 +121,7 @@ def _tree(rows, depth=6, minimum=32):
     j, v = split
     lo = [row for row in rows if row[0][j] < v]
     hi = [row for row in rows if row[0][j] >= v]
-    return [j, v, _tree(lo, depth - 1, minimum), _tree(hi, depth - 1, minimum)]
+    return [j, v, _tree(lo, depth - 1, minimum, width), _tree(hi, depth - 1, minimum, width)]
 
 
 def fit(batches, horizon=1, hard=(), *, base=None):
@@ -128,7 +130,8 @@ def fit(batches, horizon=1, hard=(), *, base=None):
         raise ValueError("Invalid learning horizon")
     rows = {kind: [] for kind in FAMILIES}
     if base is not None and (
-        validate(base)["fields"] != list(SCHEDULE_FIELDS) or base["depth"] != DEPTH
+        validate(base)["fields"] not in (list(SCHEDULE_FIELDS), list(FIELDS))
+        or base["depth"] != DEPTH
     ):
         raise ValueError("Incompatible general-purpose allocator")
     ids = set(base["training_ids"]) if base is not None else set()
@@ -138,7 +141,7 @@ def fit(batches, horizon=1, hard=(), *, base=None):
                 raise ValueError("Duplicate training case")
             ids.add(t.case_id)
             for k, x in enumerate(t.observations):
-                if base is not None and not x[-1]:
+                if base is not None and not x[len(SCHEDULE_FIELDS)]:
                     continue
                 # Some useful repairs require first crossing an unproductive trial.
                 gain = target = 0.0
@@ -155,6 +158,9 @@ def fit(batches, horizon=1, hard=(), *, base=None):
         previous = base["trees"][kind]
         if len(values) < 32 or kind != "knapsack":
             return previous
+        if isinstance(previous, list) and previous[:2] == [len(SCHEDULE_FIELDS), 1]:
+            # Replace an earlier specialist, keeping its original fallback intact.
+            previous = previous[2]
         specialist = _tree(values, depth=4, minimum=24)
         return [len(SCHEDULE_FIELDS), 1, previous, specialist]
 

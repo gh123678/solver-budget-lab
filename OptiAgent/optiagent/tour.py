@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from functools import cached_property
 from heapq import heapify, heappop
+from itertools import pairwise
 from math import isqrt
 from operator import itemgetter
 from random import Random
@@ -165,7 +166,19 @@ def methods(case: Tour) -> tuple[str, ...]:
     return ("nearest", "farthest_insert", "cheapest_insert", "savings")
 
 
-def _nearby(case: Tour, route: Route, limit: int) -> tuple[Route, int]:
+def _stressed_edges(case: Tour, cycle, positions):
+    """Visit original high-excess edges, updating their orientation after reversals."""
+    d, costs = case.distances, case._neighbors
+    order = [(2 * d[v][w] - costs[v][1] - costs[w][1], v, w) for v, w in pairwise(cycle)]
+    order.sort(reverse=True)
+    for _, v, w in order:
+        if cycle[positions[v] + 1] == w:
+            yield positions[v]
+        elif cycle[positions[w] + 1] == v:
+            yield positions[w]
+
+
+def _nearby(case: Tour, route: Route, limit: int, *, ranked: bool = False) -> tuple[Route, int]:
     """Inspect both directions of each edge with a short nearest-neighbor list.
 
     For an improving reversal the two new links together are cheaper than
@@ -183,7 +196,8 @@ def _nearby(case: Tour, route: Route, limit: int) -> tuple[Route, int]:
     used = 0
     for _ in range(2):
         old = used
-        for i in range(n):
+        indices = _stressed_edges(case, cycle, positions) if ranked else range(n)
+        for i in indices:
             a, b = cycle[i], cycle[i + 1]
             da, db = d[a], d[b]
             cost = da[b]
@@ -236,6 +250,14 @@ def _savings(case: Tour) -> Route:
     pairs = [
         (d[i][j] - credit[i] - credit[j], i, j) for i in paths for j in range(i + 1, len(d))
     ]
+    path = _join(paths, pairs, len(paths))
+    if path is None:
+        raise RuntimeError("failed to join a complete graph")
+    return (0, *path) if compact else _anchor(path)
+
+
+def _join(paths, pairs, size: int) -> Route | None:
+    """Merge path fragments, leaving unresolved endpoints in paths."""
     # Stable sorting preserves the generation order for equal gains.
     pairs.sort(key=itemgetter(0))
     for _, i, j in pairs:
@@ -248,10 +270,61 @@ def _savings(case: Tour) -> Route:
         if right[0] != j:
             right.reverse()
         combined = left + right
-        if len(combined) == len(d) - int(compact):
-            return (0, *combined) if compact else _anchor(tuple(combined))
+        if len(combined) == size:
+            return tuple(combined)
         paths[combined[0]] = paths[combined[-1]] = combined
-    raise RuntimeError("failed to join a complete graph")
+    return None
+
+
+def _path_prices(case: Tour) -> list[int]:
+    """Rank path endpoints. These prices are heuristic and never used as bounds."""
+    d, near = case.distances, case._near
+    if case._violations * 8 <= len(d):
+        return _link_credits(case)
+    # Every completed tour pays the price at a city exactly twice.
+    # With the other prices fixed, a value between the second and
+    # third smallest adjusted costs favours two incident links. Use
+    # just ten neighbors for two simultaneous integer price updates.
+    prices = [(d[i][ids[1]] + d[i][ids[2]]) // 4 for i, ids in enumerate(near)]
+    for _ in range(2):
+        updated = []
+        for row, ids in zip(d, near, strict=True):
+            ordered = sorted(row[j] - prices[j] for j in ids)
+            updated.append((ordered[1] + ordered[2]) // 2)
+        prices = updated
+    return prices
+
+
+def _priced_path(case: Tour, prices: list[int]) -> Route:
+    """Match a full stable savings sort while dropping edges that can no longer fit."""
+    d = case.distances
+    n = len(d)
+    paths = {i: [i] for i in range(n)}
+    # Take a cheap prefix of the global ordering. Changing this threshold
+    # can only change work. It includes every edge tied at the cutoff.
+    hints = sorted(d[i][ids[1]] - 2 * prices[i] for i, ids in enumerate(case._near))
+    cutoff = hints[3 * n // 4]
+    pairs = []
+    for i, row in enumerate(d):
+        threshold = cutoff + prices[i]
+        for j in range(i + 1, n):
+            value = row[j] - prices[j]
+            if value <= threshold:
+                pairs.append((value - prices[i], i, j))
+    path = _join(paths, pairs, n)
+    if path is None:
+        # Internal vertices can never be endpoints again. Already processed
+        # edges between two live endpoints are on the same path forever.
+        nodes = sorted(paths)
+        pairs = [
+            (d[i][j] - prices[i] - prices[j], i, j)
+            for p, i in enumerate(nodes)
+            for j in nodes[p + 1 :]
+        ]
+        path = _join(paths, pairs, n)
+    if path is None:
+        raise RuntimeError("failed to join a complete graph")
+    return _anchor(path)
 
 
 def _cheapest_insert(d) -> Route:
@@ -285,7 +358,44 @@ def _cheapest_insert(d) -> Route:
     return tuple(route)
 
 
-def construct(case: Tour, method: str) -> Route:
+@dataclass
+class Progress:
+    """Changes already completed inside one route operation."""
+
+    links: int = 0
+    simple: int = 0
+
+
+def _start_path(case: Tour, progress: Progress | None) -> Route:
+    """Spend at most nine changes on one path, beginning with the stressed links."""
+    n = len(case.distances)
+    if n <= 18:
+        # A recipe exported from a large instance can be replayed on a
+        # smaller one. Use the compact constructor for this input size.
+        return _polish(case.distances, _savings(case))
+    route = _priced_path(case, _path_prices(case))
+    rounds = min(6, n // 14)
+    width = 10 if n >= 56 else 8
+    step = 1
+    links = 0
+    for _ in range(rounds):
+        changed = _three_link_repair(case, route, step, width=width)
+        if changed is route:
+            step += 1
+        else:
+            step = 1
+            route = changed
+            links += 1
+    route, used = _nearby(case, route, 9 - links, ranked=True)
+    if progress is not None:
+        progress.links = links
+        progress.simple = used
+    return _polish(case.distances, route, move_limit=9 - links - used, progress=progress)
+
+
+def construct(case: Tour, method: str, *, progress: Progress | None = None) -> Route:
+    if method == "priced_path":
+        return _start_path(case, progress)
     if method not in methods(case):
         raise ValueError("unknown tour construction method")
     if method == "savings":
@@ -293,7 +403,9 @@ def construct(case: Tour, method: str) -> Route:
         if len(route) <= 18:
             return _polish(case.distances, route)
         route, moves = _nearby(case, route, 9)
-        return _polish(case.distances, route, move_limit=9 - moves)
+        if progress is not None:
+            progress.simple = moves
+        return _polish(case.distances, route, move_limit=9 - moves, progress=progress)
     d = case.distances
     if method == "cheapest_insert":
         return _cheapest_insert(d)
@@ -539,7 +651,7 @@ def _bridge(d, route: Route, step: int) -> Route:
     return _anchor(ring[:j] + (x,) + ring[j:k] + (y,) + ring[k:])
 
 
-def _three_link_repair(case: Tour, route: Route, step: int) -> Route:
+def _three_link_repair(case: Tour, route: Route, step: int, *, width: int = 6) -> Route:
     """Try three-link exchanges near six high-cost edges and their neighbors.
 
     Orient the first cut x-a at i. New destinations for x and a fix the
@@ -562,13 +674,24 @@ def _three_link_repair(case: Tour, route: Route, step: int) -> Route:
     gain = 0
     for i in pivots:
         x, a = path[i], path[i + 1]
-        right = [((pos[v] - i) % n + i, d[a][v]) for v in near[a][:6] if v != x]
-        for u in near[x][:6]:
+        right = []
+        for v in near[a][:width]:
+            if v != x:
+                q = (pos[v] - i) % n + i
+                dv = d[a][v]
+                right.append((q, dv, max(edges[q - 1], edges[q]) - dv))
+        for u in near[x][:width]:
             if u == a:
                 continue
             p = (pos[u] - i) % n + i
             credit = edges[i] - d[x][u]
-            for q, dv in right:
+            # The two remaining cuts contribute at most the larger
+            # incident cost at p plus the larger one at q, even if p == q.
+            # Ignore the nonnegative final link when bounding the gain.
+            upper = credit + max(edges[p - 1], edges[p])
+            for q, dv, extra in right:
+                if upper + extra <= gain:
+                    continue
                 value = credit - dv
                 if p <= q:
                     if p < q:
@@ -636,18 +759,22 @@ def _reconnect(d, route: Route) -> Route:
     return route[: i + 1] + _reordered(a, b, variant) + route[k + 1 :]
 
 
-def _polish(d, route, step=1, move_limit=9):
+def _polish(d, route, step=1, move_limit=9, *, progress=None):
     for offset in range(min(move_limit, 6) if len(route) <= 18 else move_limit):
         changed = _two_opt(d, route, step + offset)
         if changed is route:
             changed = _relocate(d, route, step + offset, (1,))
         if changed is route:
             break
+        if progress is not None:
+            progress.simple += 1
         route = changed
     return route
 
 
-def improve(case: Tour, incumbent: Route, edit: str, step: int) -> Route:
+def improve(
+    case: Tour, incumbent: Route, edit: str, step: int, *, progress: Progress | None = None
+) -> Route:
     """Bound the number of moves, validating the input once per repair."""
     _check_step(step)
     length(case, incumbent)
@@ -679,11 +806,16 @@ def improve(case: Tour, incumbent: Route, edit: str, step: int) -> Route:
             return candidate if split is candidate else _polish(d, split, step)
         if len(incumbent) > 18:
             # Keep the previous four-move bound for large repairs.
-            candidate = _three_link_repair(case, incumbent, step)
-            candidate = _three_link_repair(case, candidate, step + 1)
+            first = _three_link_repair(case, incumbent, step)
+            candidate = _three_link_repair(case, first, step + 1)
+            if progress is not None:
+                progress.links = int(first is not incumbent) + int(candidate is not first)
             if 2 * case._violations > len(candidate):
-                return _nearby(case, candidate, 2)[0]
-            return _polish(d, candidate, step, move_limit=2)
+                result, moves = _nearby(case, candidate, 2)
+                if progress is not None:
+                    progress.simple = moves
+                return result
+            return _polish(d, candidate, step, move_limit=2, progress=progress)
         # Avoid cubic work as the network grows. Move one short block
         # and let the endpoints of a costly edge move independently.
         candidate = _relocate(d, incumbent, step, (2, 3))

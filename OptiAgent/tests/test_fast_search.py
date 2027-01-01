@@ -258,4 +258,19 @@ class FastRouteTests(TestCase):
                     if op in ("pivot_polish", "edge_polish"):
                         self.assertTrue(1 <= step <= 8)
         self.assertIn("nearest", chosen)
-        self.assertIn("quick_path", chosen)
+        self.assertIn("fast_join", chosen)
+
+        # On a smaller tour there is also room for the cheaper polished walk
+        # between a turn and a full partial-edge join.
+        small = domain.Task("s", board(20, Random(5102)))
+        for us, op in ((210, "quick_turn"), (220, "quick_path"), (230, "fast_join")):
+            receipt = search.run(
+                (small,),
+                None,
+                mode="learned",
+                budget=1,
+                time_ms=us / 1000,
+                clock=iter(range(0, 10**7, 1000)).__next__,
+            ).checked()
+            self.assertEqual(receipt.states[0].program.base, op)
+            self.assertIn(op, export.render(receipt))

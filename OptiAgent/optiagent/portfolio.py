@@ -451,6 +451,8 @@ def construct(
     # Extra starts for ranked search do not change the legacy method list.
     if method == "bounded_fit" and isinstance(case, scheduling.Instance):
         return _bounded_fit(case)
+    if method == "pair_balance" and isinstance(case, scheduling.Instance):
+        return scheduling.balanced_start(case)
     if method == "quick_balance" and isinstance(case, scheduling.Instance):
         return scheduling.quick_balance(case)
     if method not in methods(case):

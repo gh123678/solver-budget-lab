@@ -57,7 +57,16 @@ class Tour:
                 (row[ids[0]], row[ids[1]])
                 for row, ids in zip(self.distances, self._near, strict=True)
             )
-        return tuple(tuple(sorted(row)[1:3]) for row in self.distances)
+        if len(self.distances) < 36:
+            return tuple(tuple(sorted(row)[1:3]) for row in self.distances)
+        pairs = []
+        for i, row in enumerate(self.distances):
+            edges = list(row)
+            edges.pop(i)
+            first = min(edges)
+            edges.remove(first)
+            pairs.append((first, min(edges)))
+        return tuple(pairs)
 
     @cached_property
     def _half_cost(self):
@@ -70,21 +79,81 @@ class Tour:
         # Each city has degree two and every tour edge is counted twice.
         pairs = [a + b for a, b in self._neighbors]
         # Deleting the depot and its two edges leaves a spanning path.
-        tree = 0
-        fringe = {i: d[1][i] for i in range(2, len(d))}
-        while fringe:
-            city = min(fringe, key=fringe.__getitem__)
-            tree += fringe.pop(city)
-            row = d[city]
-            for j, weight in fringe.items():
-                if row[j] < weight:
-                    fringe[j] = row[j]
+        tree = _indexed_tree(d, self._near) if "_near" in vars(self) else _dense_tree(d)
         return max(sum(pairs), 2 * (tree + pairs[0]))
 
     @property
     def lower_bound(self) -> int:
         """Combine a degree bound and the minimum 1-tree rooted at the depot."""
         return (self._twice_bound + 1) // 2
+
+
+def _indexed_tree(d, near):
+    """Weight of an exact MST on 1..n-1, reusing sorted neighbor prefixes.
+
+    Each step joins one component to a cheapest outgoing edge. City zero
+    is outside this graph. A full neighbor list is never assumed.
+    """
+    n = len(d)
+    groups = [[v] for v in range(n)]
+    active = []
+    total = 0
+    # A singleton can always use its first neighbor other than the depot.
+    # After this pass, active contains just the nonsingleton components.
+    for v in range(1, n):
+        if len(groups[v]) > 1:
+            continue
+        ids = near[v]
+        j = ids[0] or ids[1]
+        dest = groups[j]
+        if len(dest) == 1:
+            active.append(dest)
+        dest.append(v)
+        groups[v] = dest
+        total += d[v][j]
+    while len(active) > 1:
+        part = min(active, key=len)
+        active.remove(part)
+        best = None
+        outside = None
+        for v in part:
+            row = d[v]
+            for j in near[v]:
+                if j and groups[j] is not part:
+                    if best is None or row[j] < best:
+                        best, dest = row[j], groups[j]
+                    break
+            else:
+                # All the listed neighbors were internal or the depot.
+                # The last listed cost is a lower bound for the unseen ones.
+                if best is None or row[near[v][-1]] < best:
+                    if outside is None:
+                        outside = [j for j in range(1, n) if groups[j] is not part]
+                    j = min(outside, key=row.__getitem__)
+                    if best is None or row[j] < best:
+                        best, dest = row[j], groups[j]
+        total += best
+        for v in part:
+            groups[v] = dest
+        dest.extend(part)
+    return total
+
+
+def _dense_tree(d):
+    """Prim's algorithm on the non-depot cities, with parallel compact lists."""
+    cities = list(range(2, len(d)))
+    costs = list(d[1][2:])
+    total = 0
+    while cities:
+        best = min(costs)
+        i = costs.index(best)
+        total += best
+        row = d[cities.pop(i)]
+        costs.pop(i)
+        for pos, j in enumerate(cities):
+            if row[j] < costs[pos]:
+                costs[pos] = row[j]
+    return total
 
 
 def length(case: Tour, solution: Route) -> int:
@@ -419,6 +488,47 @@ def _start_path(case: Tour, progress: Progress | None, *, cross: bool = False) -
     )
 
 
+def _fast_join(d) -> Route:
+    """A time-limited path built from short edges, without a full neighbor index.
+
+    Sample a few rows for a distance scale. Rank only the selected edges
+    using an estimate of the cost of connecting each endpoint. Any remaining
+    fragments can always be joined on the complete graph of live endpoints.
+    """
+    n = len(d)
+    if n <= 18:
+        return _edge_polish(d, _nearest(d), 8)
+    sample = sorted(sorted(row)[8] for row in d[:: max(1, n // 8)])
+    cutoff = sample[len(sample) // 2]
+    edges = [
+        (row[j], i, j) for i, row in enumerate(d) for j in range(i + 1, n) if row[j] <= cutoff
+    ]
+    if len(edges) > 10 * n or len(edges) < n:
+        # Ties or an unrepresentative sample. Use the inexpensive walk.
+        return _edge_polish(d, _nearest(d), 8)
+    costs = [[] for _ in d]
+    for w, i, j in edges:
+        costs[i].append(w)
+        costs[j].append(w)
+    for row in costs:
+        row.sort()
+    credit = [(row[1] + row[2] + row[3]) // 3 if len(row) >= 4 else cutoff for row in costs]
+    paths = {v: [v] for v in range(n)}
+    pairs = [(w - credit[i] - credit[j], i, j) for w, i, j in edges]
+    path = _join(paths, pairs, n)
+    if path is None:
+        nodes = sorted(paths)
+        pairs = [
+            (d[i][j] - credit[i] - credit[j], i, j)
+            for k, i in enumerate(nodes)
+            for j in nodes[k + 1 :]
+        ]
+        path = _join(paths, pairs, n)
+    if path is None:
+        raise RuntimeError("Incomplete path after joining all endpoints")
+    return _edge_polish(d, _anchor(path), 12)
+
+
 def _nearest(d) -> Route:
     """Pick the first minimum in the live city order, preserving ties."""
     remaining = list(range(1, len(d)))
@@ -435,6 +545,8 @@ def _nearest(d) -> Route:
 
 
 def construct(case: Tour, method: str, *, progress: Progress | None = None) -> Route:
+    if method == "fast_join":
+        return _fast_join(case.distances)
     if method in ("nearest", "quick_path", "quick_turn"):
         route = _nearest(case.distances)
         if method == "nearest":

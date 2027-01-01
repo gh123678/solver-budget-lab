@@ -146,7 +146,7 @@ class BridgeTests(TestCase):
         c = graph(60, Random(888), 10000)
         _, full, polish = pacing.hints(c)
         for funds, op, edit in (
-            (full // 2, "quick_path", "pair_move"),
+            (full // 2, "fast_join", "pair_move"),
             (full + polish + 1, "priced_path", "pair_move"),
             (full + polish + 225000, "cross_path", "cross_links"),
         ):

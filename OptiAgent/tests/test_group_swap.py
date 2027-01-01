@@ -6,7 +6,16 @@ from random import Random
 from unittest import TestCase
 from unittest.mock import patch
 
-from optiagent import allocation, export, learning, portfolio, scheduling, search, structured
+from optiagent import (
+    allocation,
+    export,
+    learning,
+    portfolio,
+    repack,
+    scheduling,
+    search,
+    structured,
+)
 from optiagent.scenarios import scenario
 
 
@@ -36,7 +45,8 @@ class GroupExchangeTests(TestCase):
         self.assertEqual(len(structured._options(p, list(range(8)))[0]), 37)
         self.assertEqual(len(structured._options(p, list(range(9)))[0]), 10)
 
-    def test_one_paid_trial_shared_by_every_allocator(self):
+    @patch.object(repack, "suitable", lambda case: False)
+    def test_group_swap_remains_a_paid_repair_without_partition_fit(self):
         task = jobs()
         with patch.object(structured, "group_swap", side_effect=AssertionError):
             first = search.run((task,), None, mode="focus", budget=1).checked()
@@ -63,6 +73,7 @@ class GroupExchangeTests(TestCase):
         self.assertEqual(run.states[0].best, task.case.count_bound)
         self.assertTrue(run.record()["results"][0]["reached_bound"])
 
+    @patch.object(repack, "suitable", lambda case: False)
     def test_stall_leaves_the_plan_intact(self):
         task = jobs(1)
         run = search.run((task,), None, mode="focus", budget=3).checked()
@@ -71,6 +82,7 @@ class GroupExchangeTests(TestCase):
         self.assertEqual(run.trace[2]["operation"], "rebalance")
         self.assertEqual(run.trace[0]["best"], run.trace[1]["best"])
 
+    @patch.object(repack, "suitable", lambda case: False)
     def test_late_descent_does_not_overwrite_the_incumbent(self):
         t = jobs()
         state = search.run((t,), None, mode="recent", budget=1).states[0]

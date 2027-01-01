@@ -90,7 +90,7 @@ class PrefixTests(TestCase):
         roomy = search.run(
             (t,), None, mode="learned", budget=1, time_ms=1000, clock=count(0, 1000).__next__
         ).checked()
-        self.assertEqual(roomy.trace[0]["operation"], "bounded_fit")
+        self.assertEqual(roomy.trace[0]["operation"], "partition_fit")
         self.assertIn("count_bound", vars(c))
 
     def test_two_for_one_escapes_a_single_swap_stall(self):

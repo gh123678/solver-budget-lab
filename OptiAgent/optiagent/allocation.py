@@ -10,7 +10,7 @@ from importlib.resources import files
 from pathlib import Path
 from re import fullmatch
 
-from . import cardinality
+from . import cardinality, repack
 from .agents import STATIC, Proposal, State
 from .domain import FAMILIES, family
 from .model import _unique_keys
@@ -52,6 +52,16 @@ def _balance_ready(s):
     )
 
 
+def _first_repair(s):
+    if s.specialist == "group_swap" and s.program and s.program.base == "partition_fit":
+        # Continue the same trades only if the paid pass used all its
+        # iterations and delivered a strict improvement at that point.
+        if s.history[0].get("pair_cap_reached"):
+            return "group_swap"
+        return "three_machines"
+    return s.specialist
+
+
 def next_action(s: State) -> Proposal | None:
     """Only the task order varies between allocators, never the available work."""
     if s.complete or (s.best is not None and s.best == s.limit):
@@ -59,7 +69,7 @@ def next_action(s: State) -> Proposal | None:
     k = family(s.case)
     if s.program is not None:
         if len(s.history) == 1 and k != "tour":
-            repair = s.specialist
+            repair = _first_repair(s)
             if repair:
                 return Proposal("specialist", repair, True, 0.0, s.stale + 1)
         if (
@@ -72,6 +82,19 @@ def next_action(s: State) -> Proposal | None:
         if k == "knapsack" and _balance_ready(s):
             return Proposal("refiner", "balanced_exchange", True, 0.0, s.stale + 1)
         for op in EDITS[k]:
+            if (
+                op == "move"
+                and s.use_counts
+                and len(s.solution) >= 16
+                and repack.blocked_move(s.case, s.solution, s.best)
+            ):
+                if (
+                    s.program.base == "partition_fit"
+                    and "three_machines" not in s.attempted_edits
+                ):
+                    op = "three_machines"
+                else:
+                    continue
             if op == "pair_move" and s.use_bridges and len(s.solution) > 18:
                 op = "cross_links"
             if op == "exchange" and len(s.case.items) >= 20:
@@ -82,7 +105,7 @@ def next_action(s: State) -> Proposal | None:
         if name == "savings" and len(s.case.distances) > 18:
             name = "cross_path" if s.use_bridges else "priced_path"
         if name == "subset_fit" and s.use_counts:
-            name = "bounded_fit"
+            name = "partition_fit" if repack.suitable(s.case) else "bounded_fit"
         if name not in s.tried:
             return Proposal("fixed", name, False, 0.0)
     return None
@@ -123,7 +146,7 @@ def features(s: State, structure=True, *, feedback=False):
     core = (s.gap, visits, s.stale, last, total, n)
     if not structure:
         return core
-    op = s.specialist if visits == 1 and k != "tour" else None
+    op = _first_repair(s) if visits == 1 and k != "tour" else None
     window = (
         k == "knapsack"
         and len(s.case.items) >= 20

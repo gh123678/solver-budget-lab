@@ -16,6 +16,11 @@ class Effort:
     nodes: int = 0
     probes: int = 0
     upper: int | None = None
+    windows: int = 0
+    changes: int = 0
+    split: bool = False
+    compared: bool = False
+    capped: bool = False
 
 
 def suitable(case):
@@ -144,11 +149,7 @@ def _options(durations, group):
 def _nearest(weights, removed, difference):
     """Choose the return weight nearest to removed - difference/2 using integers."""
     i = bisect_left(weights, removed - difference // 2)
-    if i == len(weights) or (
-        i
-        and abs(2 * (removed - weights[i - 1]) - difference)
-        <= abs(2 * (removed - weights[i]) - difference)
-    ):
+    if i == len(weights) or (i and 2 * removed - difference <= weights[i - 1] + weights[i]):
         i -= 1
     return i
 
@@ -198,10 +199,10 @@ def group_swap(case, incumbent, stats=None):
                 if w <= best:
                     continue
                 v, take = active[_nearest(weights, w, delta)]
-                gain = min(w - v, delta - w + v)
-                if gain > best:
-                    best = gain
-                    winner = dest, out, take, w - v
+                net = w - v
+                if best < net < delta - best:
+                    best = net if net <= half else delta - net
+                    winner = dest, out, take, net
                     if best == half:
                         break
         if not best:
@@ -220,6 +221,9 @@ def group_swap(case, incumbent, stats=None):
         del cache[dest], cache[src]
         if stats is not None:
             stats.swaps += 1
+    else:
+        if stats is not None and max(loads) < initial:
+            stats.capped = True
     if max(loads) >= initial:
         return incumbent
     answer = [0] * len(jobs)

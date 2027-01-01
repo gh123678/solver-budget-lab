@@ -39,11 +39,13 @@ def repair_ns(case, op):
             return 90_000 + 3800 * n
         return 110_000 + 2100 * n
     n = len(case.jobs)
+    if op == "three_machines":
+        return 530_000
     if op == "group_swap":
         return 140_000 + 15100 * n
     if op == "equal_load":
         return 100_000 + 18_000 * n
-    if op in ("rebalance", "subset_fit", "bounded_fit"):
+    if op in ("rebalance", "subset_fit", "bounded_fit", "partition_fit"):
         return 250_000 + 950 * n * min(case.machines, n)
     return 95_000 + 4600 * n
 

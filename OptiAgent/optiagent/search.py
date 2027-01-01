@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from heapq import heappop, heappush
 from time import perf_counter_ns
 
-from . import allocation, knapsack, pacing, packing, structured, tour
+from . import allocation, capacity, knapsack, pacing, packing, scheduling, structured, tour
 from .agents import STATIC, Council, Proposal, State
 from .domain import Task, better, family, library, measure, signature
 from .model import predict
@@ -42,6 +42,14 @@ class Run:
         for s in self.states:
             if len({s.program is None, s.solution is None, s.best is None}) > 1:
                 raise ValueError("Partial incumbent")
+            if s.load_proof is not None and (
+                not s.use_counts
+                or not isinstance(s.case, scheduling.Instance)
+                or s.best is None
+                or s.best <= s.initial_limit
+                or s.load_proof != capacity.shortfall(s.case, s.best - 1)
+            ):
+                raise ValueError("Invalid schedule capacity proof")
             if s.program is not None:
                 replay = s.program.replay(s.case)
                 if (
@@ -75,6 +83,7 @@ class Run:
                     "exchange_complete": s.exchange_complete,
                     "branch_complete": s.branch_complete,
                     "count_complete": s.count_complete,
+                    **({"load_proof": asdict(s.load_proof)} if s.load_proof else {}),
                 }
                 for s in self.states
             ],
@@ -100,6 +109,7 @@ class Judge:
         window = None
         effort = None
         progress = None
+        proof = None
         error = ""
         if action.edit:
             s.attempted_edits.add(action.operation)
@@ -127,7 +137,15 @@ class Judge:
                 candidate = api.improve(
                     s.case, s.solution, action.operation, action.step, effort=window
                 )
-            elif action.edit and action.operation in ("equal_load", "item_count", "group_swap"):
+            elif not action.edit and action.operation == "partition_fit":
+                effort = structured.Effort()
+                candidate = api.construct(s.case, action.operation, effort=effort)
+            elif action.edit and action.operation in (
+                "equal_load",
+                "item_count",
+                "group_swap",
+                "three_machines",
+            ):
                 effort = structured.Effort()
                 candidate = api.improve(
                     s.case, s.solution, action.operation, action.step, effort=effort
@@ -153,6 +171,14 @@ class Judge:
             if better(s.case, obj, s.limit):
                 raise ValueError("Result violates a mathematical bound")
             verdict = "accepted" if old is None or better(s.case, obj, old) else "unchanged"
+            if (
+                verdict == "accepted"
+                and s.use_counts
+                and isinstance(s.case, scheduling.Instance)
+                and len(s.case.jobs) >= 16
+                and obj > s.limit
+            ):
+                proof = capacity.shortfall(s.case, obj - 1)
             if action.edit and action.operation == "exchange" and obj >= old:
                 complete = knapsack.exchange_is_complete(s.case, s.solution, old)
         except (
@@ -187,6 +213,7 @@ class Judge:
                 s.branch_complete = True
         if verdict == "accepted":
             s.best, s.program, s.solution = obj, plan, candidate
+            s.load_proof = proof
             s.attempted_edits.clear()
             if window is not None and window.exhausted:
                 s.attempted_edits.add("wide_exchange")
@@ -203,6 +230,21 @@ class Judge:
             note.update(link_moves=progress.links, simple_moves=progress.simple)
             if action.operation in ("cross_path", "cross_links"):
                 note["bridge_moves"] = progress.crossings
+        if verdict == "accepted" and proof is not None:
+            note["load_proof"] = asdict(proof)
+        if effort is not None and verdict in ("accepted", "unchanged"):
+            if action.operation == "partition_fit":
+                note.update(
+                    split_selected=effort.split,
+                    both_traded=effort.compared,
+                    pair_cap_reached=effort.capped,
+                    pair_checks=effort.pairs,
+                    bundle_swaps=effort.swaps,
+                )
+            elif action.operation == "three_machines":
+                note.update(
+                    windows=effort.windows, reassign_nodes=effort.nodes, repacks=effort.changes
+                )
         s.history.append(note)
         return {
             **note,

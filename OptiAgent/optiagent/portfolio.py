@@ -4,7 +4,7 @@ from bisect import bisect_right
 from heapq import heappop, heappush
 from itertools import combinations
 
-from . import cardinality, knapsack, packing, scheduling, structured
+from . import cardinality, knapsack, packing, repack, scheduling, structured
 
 Case = scheduling.Instance | knapsack.Bag
 Answer = tuple[int, ...]
@@ -164,6 +164,48 @@ def _fill_machine(p: Answer, pending: list[int], target: int) -> set[int]:
     return selected
 
 
+def _ordered_fill(p: Answer, pending: list[int], target: int) -> set[int]:
+    """Fill from a descending list. Specialize spaces that fit at most two more jobs."""
+    head = pending[0]
+    room = target - p[head]
+    n = len(pending)
+    if n <= 1 or room < p[pending[-1]]:
+        return {head}
+    if n >= 4 and p[pending[-1]] + p[pending[-2]] + p[pending[-3]] <= room:
+        return _fill_machine(p, pending, target)
+    # Match _fill_machine's upward rounding and earliest discovery order.
+    unit = (room + 8191) // 8192
+    cap = room // unit
+    w = [p[i] for i in pending] if unit == 1 else [(p[i] + unit - 1) // unit for i in pending]
+    first = 1
+    while first < n and w[first] > cap:
+        first += 1
+    if first == n:
+        return {head}
+    best = w[first]
+    if best == cap or first + 1 == n or w[-1] + w[-2] > cap:
+        return {head, pending[first]}
+    # Visit second indices in order. As the second job gets lighter,
+    # the earliest feasible partner can only move towards the front.
+    j = first + 1
+    while w[j - 1] + w[j] > cap:
+        j += 1
+    i = j - 1
+    pair = None
+    for k in range(j, n):
+        while i > first and w[i - 1] + w[k] <= cap:
+            i -= 1
+        total = w[i] + w[k]
+        if total > best:
+            best = total
+            pair = (i, k)
+        if best == cap or i == first:
+            break
+    if pair is None:
+        return {head, pending[first]}
+    return {head, pending[pair[0]], pending[pair[1]]}
+
+
 def _subset_fit(
     case: scheduling.Instance, current: Answer, step: int = 0, *, start: int | None = None
 ) -> Answer:
@@ -208,7 +250,12 @@ def _subset_fit(
                     left -= p[i]
                     pending = pending[1:]
                     continue
-            chosen = _fill_machine(p, pending, goal)
+            fill = (
+                _ordered_fill
+                if start is not None and not step and len(p) >= 16
+                else _fill_machine
+            )
+            chosen = fill(p, pending, goal)
             for i in chosen:
                 result[i] = k
                 if start is not None:
@@ -396,7 +443,11 @@ def _pack(case: knapsack.Bag, method: str) -> Answer:
     return knapsack._fill(case, order)[1]
 
 
-def construct(case: Case, method: str, *, stats: knapsack.BranchStats | None = None) -> Answer:
+def construct(
+    case: Case, method: str, *, stats: knapsack.BranchStats | None = None, effort=None
+) -> Answer:
+    if method == "partition_fit" and isinstance(case, scheduling.Instance):
+        return repack.refine(case, _bounded_fit(case), effort)
     # Extra starts for ranked search do not change the legacy method list.
     if method == "bounded_fit" and isinstance(case, scheduling.Instance):
         return _bounded_fit(case)
@@ -479,6 +530,93 @@ def _rebalance(case: scheduling.Instance, current: Answer, step: int) -> Answer:
     return tuple(answer)
 
 
+def _trade_index(p, partners, assignment, loads, peak):
+    """For a sent load x and returned load y the pair gain is
+
+    min(x-y, y+gap-x), where gap separates the two machines.
+    At 2*y+gap <= 2*x only the largest y+gap matters. On the other
+    side only the smallest y matters. Prefer the earlier job on ties.
+    """
+    pivots = []
+    for j in partners:
+        y = p[j]
+        room = peak - loads[assignment[j]]
+        if room > 1:
+            pivots.append((2 * y + room, y + room, y, j))
+    pivots.sort()
+    if not pivots:
+        return None
+    marks = []
+    before = []
+    after = []
+    best = None
+    for point, space, _, j in pivots:
+        marks.append(point)
+        if best is None or (space, -j) > best:
+            best = (space, -j)
+        before.append(best)
+    best = None
+    for _, _, returned, j in reversed(pivots):
+        if best is None or (-returned, -j) > best:
+            best = (-returned, -j)
+        after.append(best)
+    after.reverse()
+    return marks, before, after
+
+
+def _trade(p, assignment, loads, src, jobs, others, edit):
+    peak = loads[src]
+    best = 0
+    move = None
+    if edit == "move":
+        dst = min(range(len(loads)), key=loads.__getitem__)
+        gap = peak - loads[dst]
+        for i in jobs:
+            x = p[i]
+            if best < x < gap - best:
+                best = min(x, gap - x)
+                move = (i,), dst, None, x
+        return move
+    pair = edit == "two_for_one"
+    if not others or (pair and len(jobs) < 2):
+        return None
+    blocks = combinations(jobs, 2) if pair else ((i,) for i in jobs)
+    # For short scans, build no extra index. Skip a return job if its
+    # destination cannot lower both final loads below the current target.
+    if (len(jobs) * (len(jobs) - 1) // 2 if pair else len(jobs)) <= 15 or len(others) < 8:
+        options = [(j, p[j], peak - loads[assignment[j]]) for j in others]
+        for block in blocks:
+            x = p[block[0]] + (p[block[1]] if pair else 0)
+            for j, y, gap in options:
+                t = x - y
+                if best < t < gap - best:
+                    best = min(t, gap - t)
+                    move = block, assignment[j], j, t
+        return move
+    index = _trade_index(p, others, assignment, loads, peak)
+    if index is None:
+        return None
+    marks, before, after = index
+    for block in blocks:
+        x = p[block[0]] + (p[block[1]] if pair else 0)
+        if x <= best or before[-1][0] <= x + best:
+            continue
+        k = bisect_right(marks, 2 * x)
+        local, neg = 0, 0
+        if k:
+            top, neg = before[k - 1]
+            local = top - x
+        if k < len(marks):
+            low, idx = after[k]
+            if low + x > local or (low + x == local and idx > neg):
+                local, neg = low + x, idx
+        if local > best:
+            j = -neg
+            best = local
+            move = block, assignment[j], j, x - p[j]
+    return move
+
+
 def _balance(case: scheduling.Instance, current: Answer, edit: str, step: int) -> Answer:
     p = case.jobs
     answer = list(current)
@@ -513,22 +651,7 @@ def _balance(case: scheduling.Instance, current: Answer, edit: str, step: int) -
                 for k, t in zip(group, trial, strict=True):
                     load[k] = t
             continue
-        if edit == "move":
-            dst = min(range(len(load)), key=load.__getitem__)
-            partners = [(dst, None, 0)]
-        else:
-            partners = [(answer[j], j, p[j]) for j in rest]
-        best = 0
-        move = None
-        blocks = combinations(jobs, 2) if edit == "two_for_one" else ((i,) for i in jobs)
-        for block in blocks:
-            moved = sum(p[i] for i in block)
-            for dst, j, back in partners:
-                delta = moved - back
-                decrease = min(delta, load[src] - load[dst] - delta)
-                if decrease > best:
-                    best = decrease
-                    move = block, dst, j, delta
+        move = _trade(p, answer, load, src, jobs, rest, edit)
         if move:
             block, dst, j, delta = move
             for i in block:
@@ -659,6 +782,8 @@ def improve(case: Case, incumbent: Answer, edit: str, step: int, *, effort=None)
     if type(step) is not int or step < 1:
         raise ValueError("step must be a positive integer")
     if isinstance(case, scheduling.Instance):
+        if edit == "three_machines":
+            return repack.improve(case, incumbent, effort)
         if edit == "group_swap":
             return structured.group_swap(case, incumbent, effort)
         if edit == "equal_load":

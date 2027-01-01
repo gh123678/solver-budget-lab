@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from math import sqrt
 
-from . import scheduling, structured
+from . import capacity, scheduling, structured
 from .domain import Solution, Task, bound, family, library, quality
 from .model import Forecast
 
@@ -57,6 +57,7 @@ class State:
     count_complete: bool = False
     use_counts: bool = False
     use_bridges: bool = True
+    load_proof: capacity.Shortfall | None = None
 
     @property
     def complete(self):
@@ -70,8 +71,14 @@ class State:
     def specialist(self):
         return structured.suitable(self.case)
 
-    @cached_property
+    @property
     def full_limit(self):
+        if self.load_proof is not None:
+            return self.load_proof.target + 1
+        return self.initial_limit
+
+    @cached_property
+    def initial_limit(self):
         if self.use_counts and isinstance(self.case, scheduling.Instance):
             return self.case.count_bound
         return bound(self.case)

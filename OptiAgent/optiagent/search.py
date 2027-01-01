@@ -7,8 +7,8 @@ from dataclasses import asdict, dataclass
 from heapq import heappop, heappush
 from time import perf_counter_ns
 
-from . import knapsack
-from .agents import Council, Proposal, State
+from . import knapsack, tour
+from .agents import STATIC, Council, Proposal, State
 from .domain import Task, better, bound, family, library, measure, signature
 from .model import predict
 
@@ -56,6 +56,7 @@ class Run:
                     "program": asdict(s.program) if s.program else None,
                     "reached_bound": s.best == bound(s.case),
                     "exchange_complete": s.exchange_complete,
+                    "branch_complete": s.branch_complete,
                 }
                 for s in self.states
             ],
@@ -74,6 +75,7 @@ class Judge:
         initial_gap = s.gap
         obj = None
         complete = False
+        stats = None
         error = ""
         if action.edit:
             s.attempted_edits.add(action.operation)
@@ -84,6 +86,9 @@ class Judge:
             api = library(s.case)
             if action.edit:
                 candidate = api.improve(s.case, s.solution, action.operation, action.step)
+            elif action.operation == "branch" and isinstance(s.case, knapsack.Bag):
+                stats = knapsack.BranchStats()
+                candidate = api.construct(s.case, action.operation, stats=stats)
             else:
                 candidate = api.construct(s.case, action.operation)
             obj = measure(s.case, candidate)
@@ -105,8 +110,16 @@ class Judge:
         end = clock()
         if deadline is not None and end > deadline:
             verdict = "late"
-        if complete and verdict in ("accepted", "unchanged"):
-            s.exchange_complete = True
+        if verdict in ("accepted", "unchanged"):
+            if complete:
+                s.exchange_complete = True
+            if (
+                stats is not None
+                and stats.complete
+                and stats.profit == obj
+                and (old is None or obj >= old)
+            ):
+                s.branch_complete = True
         if verdict == "accepted":
             s.best, s.program, s.solution = obj, plan, candidate
             s.attempted_edits.clear()
@@ -126,7 +139,48 @@ class Judge:
             "gain": initial_gap - s.gap,
             "error": error,
             "solver_check_ns": end - start,
+            **({"branches": stats.expanded} if stats is not None else {}),
         }
+
+
+def _first_pass_ns(case, fast=False):
+    """Conservative planning hints, in ns. Only the clock enforces deadlines.
+
+    Rounded from development timings. Route construction sorts edges, while
+    the bounded packing and scheduling probes grow mostly with input length.
+    """
+    if isinstance(case, tour.Tour):
+        return 35_000 + (90 if fast else 340) * len(case.distances) ** 2
+    if isinstance(case, knapsack.Bag):
+        return 20_000 + 550 * len(case.items) if fast else 70_000 + 2_000 * len(case.items)
+    return 20_000 + 900 * len(case.jobs) if fast else 65_000 + 3_000 * len(case.jobs)
+
+
+class _Coverage:
+    """Reserve time for tasks that have not yet received their first trial."""
+
+    def __init__(self, states):
+        self.remaining = sum(_first_pass_ns(s.case) for s in states)
+        self.quick = sum(_first_pass_ns(s.case, fast=True) for s in states)
+
+    def propose(self, s, time_left):
+        if not s.history:
+            full = _first_pass_ns(s.case)
+            tight = time_left < self.remaining
+            self.remaining -= full
+            self.quick -= _first_pass_ns(s.case, fast=True)
+            if tight:
+                # Skip prediction on this pass. Keep the strong static method
+                # where there is room after reserving coverage for the others.
+                if isinstance(s.case, tour.Tour) or time_left < self.quick + full:
+                    method = library(s.case).methods(s.case)[0]
+                else:
+                    method = STATIC[family(s.case)][0]
+                return Proposal("coverage", method, False, 0.0)
+        elif len(s.history) == 1 and s.program and s.program.base == "nearest":
+            # A local repair spends one trial and avoids rebuilding the route.
+            return Proposal("refiner", "two_opt", True, 0.0)
+        return None
 
 
 def run(
@@ -171,6 +225,7 @@ def run(
     adaptive = mode in ("B", "C", "D")
     repairs = mode in ("C", "D")
     exhausted = False
+    coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
     for _ in range(budget):
         if deadline is not None and clock() >= deadline:
             stop = "time"
@@ -178,6 +233,11 @@ def run(
         while queue:
             _, _, _, index = heappop(queue)
             s = states[index]
+            if coverage is not None and s.estimate is None:
+                quick = coverage.propose(s, deadline - clock())
+                if quick is not None:
+                    options = [quick]
+                    break
             if mode not in ("baseline", "static") and s.estimate is None:
                 s.estimate = predict(s.case, model)
             options = council.proposals(s, mode)
@@ -235,7 +295,7 @@ def run(
         if result["verdict"] == "late":
             stop = "time"
             break
-        if s.best != s.limit and s.exchange_complete:
+        if s.best != s.limit and s.complete:
             exhausted = True
         elif budget > len(states) and len(trace) < budget and s.best != s.limit:
             depth = len(s.history)

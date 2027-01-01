@@ -51,6 +51,11 @@ class State:
     history: list[dict] = field(default_factory=list)
     stale: int = 0
     exchange_complete: bool = False
+    branch_complete: bool = False
+
+    @property
+    def complete(self):
+        return self.exchange_complete or self.branch_complete
 
     @property
     def case(self):
@@ -87,9 +92,9 @@ class State:
             (self.estimate.switch[self.program.base, m] for m in self.untried), default=0.0
         )
         if repairs:
-            for (method, op), gain in self.estimate.repair.items():
+            for method, op in self.estimate.repair:
                 if method == self.program.base and op not in self.attempted_edits:
-                    predicted = max(predicted, gain)
+                    predicted = max(predicted, self.estimate.repair[method, op])
         # A loose bound alone is weak evidence. Balance it with the best
         # available action, then discount repeated visits and stalled tasks.
         visits = max(1, len(self.history))
@@ -160,8 +165,8 @@ class Specialist:
 
 # Greedy portfolio order calibrated once on 1,024 training cases per family.
 STATIC = {
-    "schedule": ("subset_fit", "best_fit", "difference", "slack", "longest", "dynamic_target"),
-    "knapsack": ("adjusted", "density", "scarcity", "value_seed", "value"),
+    "schedule": ("subset_fit", "slack", "longest", "dynamic_target", "difference", "best_fit"),
+    "knapsack": ("branch", "value", "adjusted", "value_seed", "scarcity", "density"),
     "tour": ("savings", "farthest_insert", "cheapest_insert", "nearest"),
 }
 
@@ -175,7 +180,7 @@ class Council:
         self.specialist = Specialist()
 
     def proposals(self, s: State, mode: str) -> list[Proposal]:
-        if s.exchange_complete:
+        if s.complete:
             return []
         if mode == "static":
             for m in STATIC[family(s.case)]:

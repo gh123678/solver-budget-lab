@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from heapq import heapify, heappop
 from math import isqrt
+from operator import itemgetter
 from random import Random
 
 Route = tuple[int, ...]
@@ -27,19 +28,25 @@ class Tour:
                     raise ValueError("distances must be symmetric")
 
     @cached_property
+    def _neighbors(self):
+        return tuple(tuple(sorted(row)[1:3]) for row in self.distances)
+
+    @cached_property
     def _twice_bound(self) -> int:
         """Keep half units until after computing the scale-independent features."""
         d = self.distances
         # Each city has degree two and every tour edge is counted twice.
-        pairs = [sum(sorted(row)[1:3]) for row in d]
+        pairs = [a + b for a, b in self._neighbors]
         # Deleting the depot and its two edges leaves a spanning path.
         tree = 0
         fringe = {i: d[1][i] for i in range(2, len(d))}
         while fringe:
             city = min(fringe, key=fringe.__getitem__)
             tree += fringe.pop(city)
-            for j in fringe:
-                fringe[j] = min(fringe[j], d[city][j])
+            row = d[city]
+            for j, weight in fringe.items():
+                if row[j] < weight:
+                    fringe[j] = row[j]
         return max(sum(pairs), 2 * (tree + pairs[0]))
 
     @property
@@ -116,7 +123,7 @@ def features(case: Tour) -> tuple[float, ...]:
     d = case.distances
     n = len(d)
     far = max(map(max, d))
-    neighbors = [sorted(row)[1:3] for row in d]
+    neighbors = case._neighbors
     near = [a for a, _ in neighbors]
     return (
         n / (n + 8),
@@ -137,9 +144,10 @@ def _savings(case: Tour) -> Route:
     """Join paths at their ends in order of savings over two depot trips."""
     d = case.distances
     paths = {v: [v] for v in range(1, len(d))}
-    pairs = sorted(
-        (d[i][j] - d[0][i] - d[0][j], i, j) for i in paths for j in range(i + 1, len(d))
-    )
+    depot = d[0]
+    pairs = [(d[i][j] - depot[i] - depot[j], i, j) for i in paths for j in range(i + 1, len(d))]
+    # Stable sorting preserves the generation order for equal gains.
+    pairs.sort(key=itemgetter(0))
     for _, i, j in pairs:
         # Endpoints map to the same path object. Internal vertices are absent.
         if i not in paths or j not in paths or paths[i] is paths[j]:
@@ -276,11 +284,12 @@ def _two_opt(d, route: Route, step: int) -> Route:
     gain = 0
     small = n <= 18
     for i in range(n - 2) if small else _focus(edges, step):
-        a, b = path[i], path[i + 1]
+        left, right = d[path[i]], d[path[i + 1]]
+        removed = edges[i]
         for j in range(i + 2 if small else 0, n):
             if i == j:
                 continue
-            saving = edges[i] + edges[j] - d[a][path[j]] - d[b][path[j + 1]]
+            saving = removed + edges[j] - left[path[j]] - right[path[j + 1]]
             if saving > gain:
                 gain = saving
                 start, stop = min(i, j) + 1, max(i, j) + 1
@@ -321,15 +330,16 @@ def _relocate(d, route: Route, step: int, widths: tuple[int, ...]) -> Route:
             if width > 1 and cut - d[a][y] - d[x][b] > gain:
                 gain = cut - d[a][y] - d[x][b]
                 move = i, width, i + n, True
+            dx, dy = d[x], d[y]
             for k in range(i + width + 1, i + n):
                 u, v = path[k - 1], path[k]
                 credit = saved + d[u][v]
-                candidate = credit - d[u][x] - d[y][v]
+                candidate = credit - dx[u] - dy[v]
                 if candidate > gain:
                     gain = candidate
                     move = i, width, k, False
                 if width > 1:
-                    candidate = credit - d[u][y] - d[x][v]
+                    candidate = credit - dy[u] - dx[v]
                     if candidate > gain:
                         gain = candidate
                         move = i, width, k, True
@@ -429,8 +439,48 @@ def _bridge(d, route: Route, step: int) -> Route:
     return _anchor(ring[:j] + (x,) + ring[j:k] + (y,) + ring[k:])
 
 
+def _reconnect(d, route: Route) -> Route:
+    """Check four genuine three-cut reconnects on nonadjacent cycle edges."""
+    n = len(route)
+    path = route + (0,)
+    edges = [d[v][path[i + 1]] for i, v in enumerate(route)]
+    gain = 0
+    for i in range(n - 4):
+        dx, da = d[path[i]], d[path[i + 1]]
+        end = n - (i == 0)
+        for j in range(i + 2, end - 2):
+            b, c = path[j], path[j + 1]
+            db, dc = d[b], d[c]
+            credit = edges[i] + edges[j]
+            left, middle, right = credit - dx[b], credit - dx[c], credit - da[c]
+            for k in range(j + 2, end):
+                e, y = path[k], path[k + 1]
+                cost = edges[k]
+                saving = left + cost - da[e] - dc[y]
+                if saving > gain:
+                    gain, move = saving, (i, j, k, 0)
+                saving = middle + cost - da[e] - db[y]
+                if saving > gain:
+                    gain, move = saving, (i, j, k, 1)
+                saving = right + cost - dx[e] - db[y]
+                if saving > gain:
+                    gain, move = saving, (i, j, k, 2)
+                saving = middle + cost - db[e] - da[y]
+                if saving > gain:
+                    gain, move = saving, (i, j, k, 3)
+    if not gain:
+        return route
+    i, j, k, variant = move
+    a, b = route[i + 1 : j + 1], route[j + 1 : k + 1]
+    if variant == 0:
+        segment = a[::-1] + b[::-1]
+    else:
+        segment = (b[::-1] if variant == 2 else b) + (a[::-1] if variant == 3 else a)
+    return route[: i + 1] + segment + route[k + 1 :]
+
+
 def _polish(d, route, step=1):
-    for offset in range(4):
+    for offset in range(6 if len(route) <= 18 else 9):
         changed = _two_opt(d, route, step + offset)
         if changed is route:
             changed = _relocate(d, route, step + offset, (1,))
@@ -452,8 +502,19 @@ def improve(case: Tour, incumbent: Route, edit: str, step: int) -> Route:
     elif edit == "relocate":
         candidate = _relocate(d, incumbent, step, (1,))
     elif edit == "pair_move":
+        if len(incumbent) <= 14:
+            candidate = _reconnect(d, incumbent)
+            if candidate is incumbent:
+                candidate = _two_opt(d, candidate, step)
+            else:
+                candidate = _polish(d, candidate, step)
+            split = _bridge(d, candidate, step)
+            return candidate if split is candidate else _polish(d, split, step)
+        # Avoid cubic work as the network grows. Move one short block
+        # and let the endpoints of a costly edge move independently.
         candidate = _relocate(d, incumbent, step, (2, 3))
-        return _bridge(d, _two_opt(d, candidate, step), step)
+        candidate = _bridge(d, _two_opt(d, candidate, step), step)
+        return _two_opt(d, candidate, step + 1)
     else:
         raise ValueError("unknown tour edit")
     return _two_opt(d, candidate, step)

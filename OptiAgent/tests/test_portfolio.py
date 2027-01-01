@@ -94,9 +94,12 @@ class PortfolioTests(TestCase):
         first = construct(case, "longest")
         self.assertEqual(first, scheduling.longest_first(case))
         self.assertEqual(scheduling.makespan(case, first), 56)
+        # Early greedy groups hit 55. Trying alternate fills reaches 54 directly.
         proposal = construct(case, "subset_fit")
-        self.assertEqual(scheduling.makespan(case, proposal), 55)
-        final = improve(case, proposal, "rebalance", 1)
+        self.assertEqual(scheduling.makespan(case, proposal), case.lower_bound)
+        old_fill = (1, 0, 0, 2, 1, 0, 2, 1, 2, 2)
+        self.assertEqual(scheduling.makespan(case, old_fill), 55)
+        final = improve(case, old_fill, "rebalance", 1)
         self.assertEqual(scheduling.makespan(case, final), case.lower_bound)
 
         # Two machines peak together at 48. Both must change to meet the bound.
@@ -105,6 +108,14 @@ class PortfolioTests(TestCase):
         self.assertEqual(scheduling.makespan(tied, plateau), 48)
         repaired = improve(tied, plateau, "rebalance", 1)
         self.assertEqual(scheduling.makespan(tied, repaired), 47)
+
+    def test_subset_fill_recovers_after_an_early_group_blocks_another_machine(self):
+        durations = (40, 10, 30, 39, 13, 15, 4, 72, 2, 46, 23, 85, 47, 41, 8, 9)
+        case = Instance(5, durations)
+        with patch.object(scheduling, "optimum", side_effect=AssertionError):
+            assignment = construct(case, "subset_fit")
+        self.assertLessEqual(scheduling.makespan(case, assignment), 97)
+        self.assertEqual(assignment, construct(case, "subset_fit"))
 
     def test_subset_fill_handles_large_duration_ranges_and_preserves_incumbent(self):
         rng = Random(6634)

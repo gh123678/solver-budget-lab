@@ -1,4 +1,4 @@
-# OptiAgent 0.2.0
+# OptiAgent 0.3.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -13,7 +13,17 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 
 演示中，`accepted` 表示更新了最佳方案，`unchanged` 表示保留原方案。`bound` 是从题目算出的目标界限，只有方案达到界限时才能据此确定最优。对背包，价值越大越好。对排程和旅行商，目标越小越好。
 
-本版增加了排程和背包的候选操作，解压后直接使用随包提供的新模型。自训的 0.1 版模型与新版操作列表不兼容，请在新版重新训练。要原样复现旧版导出的程序，请搭配旧版运行，尤其是旅行商的路线改进规则已有变化。
+本版增加了背包分支搜索，也更新了排程组合与路线重连规则。解压后可以直接运行。0.1 和 0.2 版自训模型需要重新训练。若要原样复现旧版导出的程序，请搭配对应的旧版运行。
+
+### 限时运行
+
+```bash
+python -B -m optiagent solve examples/batch.json --budget 30 --time-ms 3 --trace
+```
+
+D 模式按剩余题数和输入规模估计首轮用时。时间紧时，日志中的 `coverage` 表示这次先跳过模型预测，用较快的方法给出可行解。若还有时间，会继续安排修复。这些操作都计入预算。估计基于开发机耗时，无法保证每道题都能在截止前完成，部分解的质量也可能降低。
+
+背包方法 `branch` 最多探索 64 个分支节点。每次调用算一次尝试，`branches` 记录实际展开的节点数。只有搜索已排除所有更优解、候选通过检查且及时返回，才会标记 `branch_complete` 并停止给这道题分配次数。
 
 ### 换成自己的数据
 
@@ -47,9 +57,9 @@ python -B my_solver.py examples/batch.json
 
 ```bash
 python -B -m optiagent bench --split dev --batches 10 --budget 15
-python -B -m optiagent bench --split test --offset 400 --batches 100 --budget 15 --out runs/test.json
-python -B -m optiagent bench --split shift --offset 400 --batches 100 --budget 15 --out runs/shift.json
-python -B -m optiagent bench --split test --offset 400 --batches 100 --budget 150 --time-ms 3
+python -B -m optiagent bench --split test --offset 800 --batches 100 --budget 15 --out runs/test.json
+python -B -m optiagent bench --split shift --offset 800 --batches 100 --budget 15 --out runs/shift.json
+python -B -m optiagent bench --split test --offset 800 --batches 100 --budget 150 --time-ms 3
 python -B -m optiagent train --count 1024 --out runs/policy.json
 python -B -m optiagent demo --policy runs/policy.json
 python -B -m unittest discover -s tests -q

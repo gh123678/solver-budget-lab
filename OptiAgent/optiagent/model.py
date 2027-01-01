@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from itertools import product
+from operator import itemgetter
 from pathlib import Path
 from random import Random
 from re import fullmatch
@@ -238,14 +240,41 @@ def read_model(path=None):
 class Forecast:
     ranked: tuple[str, ...]
     regret: dict[str, float]
-    switch: dict[tuple[str, str], float]
-    repair: dict[tuple[str, str], float]
+    switch: Mapping[tuple[str, str], float]
+    repair: Mapping[tuple[str, str], float]
+
+
+class _Gains(Mapping):
+    """Average only requested columns of the selected forest leaves."""
+
+    def __init__(self, columns, leaves):
+        self._columns = columns
+        self._leaves = leaves
+        self._values = {}
+
+    def __len__(self):
+        return len(self._columns)
+
+    def __iter__(self):
+        return iter(self._columns)
+
+    def __getitem__(self, key):
+        if key not in self._values:
+            get = self._columns[key]
+            self._values[key] = sum(map(get, self._leaves)) / len(self._leaves)
+        return self._values[key]
 
 
 @cache
 def _column_keys(kind):
     _, methods, edits = _vocabulary(kind)
-    return tuple(product(methods, methods)), tuple(product(methods, edits))
+    offset = len(methods)
+    switches = {key: itemgetter(i) for i, key in enumerate(product(methods, methods), offset)}
+    repairs = {
+        key: itemgetter(i)
+        for i, key in enumerate(product(methods, edits), offset + len(switches))
+    }
+    return switches, repairs
 
 
 def predict(case, model) -> Forecast:
@@ -269,10 +298,12 @@ def predict(case, model) -> Forecast:
     # Cache the column names only. A new prediction never reuses another
     # case's scores, even if the user swaps models between runs.
     count = len(estimates)
-    means = [sum(col) / count for col in zip(*estimates, strict=True)]
     pairs, actions = _column_keys(kind)
-    start, split = len(methods), len(methods) + len(pairs)
-    regret = {m: -means[i] for i, m in enumerate(methods)}
-    switch = dict(zip(pairs, means[start:split], strict=True))
-    repair = dict(zip(actions, means[split:], strict=True))
+    width = len(methods) + len(pairs) + len(actions)
+    leaves = tuple(map(tuple, estimates))
+    if any(len(row) != width for row in leaves):
+        raise ValueError("Unexpected model leaf width")
+    regret = {m: -sum(map(itemgetter(i), leaves)) / count for i, m in enumerate(methods)}
+    switch = _Gains(pairs, leaves)
+    repair = _Gains(actions, leaves)
     return Forecast(tuple(sorted(methods, key=regret.get)), regret, switch, repair)

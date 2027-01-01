@@ -215,6 +215,45 @@ class TourTests(TestCase):
                             best = min(best, cost(tuple(candidate)))
                     self.assertEqual(tour.length(case, tour._bridge(d, route, 1)), best)
 
+    def test_three_cut_deltas_match_independent_cycle_enumeration(self):
+        def links(route):
+            return {frozenset((route[i - 1], city)) for i, city in enumerate(route)}
+
+        rng = Random(71297)
+        for n in range(3, 9):
+            for _ in range(3):
+                matrix = [[0] * n for _ in range(n)]
+                for i in range(n):
+                    for j in range(i):
+                        matrix[i][j] = matrix[j][i] = rng.randint(1, 17)
+                case = tour.Tour(tuple(map(tuple, matrix)))
+                route = (0, *rng.sample(range(1, n), n - 1))
+                original = links(route)
+                best = tour.length(case, route)
+                for rest in permutations(range(1, n)):
+                    candidate = (0, *rest)
+                    removed = original - links(candidate)
+                    if len(removed) == 3 and len(set().union(*removed)) == 6:
+                        best = min(best, tour.length(case, candidate))
+                result = tour._reconnect(case.distances, route)
+                self.assertEqual(tour.length(case, result), best)
+
+    def test_pair_move_can_escape_a_short_block_local_minimum(self):
+        n = 12
+        matrix = [[100 * int(i != j) for j in range(n)] for i in range(n)]
+        for i in range(n):
+            matrix[i - 1][i] = matrix[i][i - 1] = 5
+        # Only reversing both four-stop segments at once avoids the
+        # expensive links between the three original paths.
+        for i, j in ((0, 4), (1, 8), (5, 9)):
+            matrix[i][j] = matrix[j][i] = 1
+        case = tour.Tour(tuple(map(tuple, matrix)))
+        route = tuple(range(n))
+        self.assertEqual(tour._relocate(case.distances, route, 1, (1, 2, 3)), route)
+        self.assertEqual(tour._two_opt(case.distances, route, 1), route)
+        improved = tour.improve(case, route, "pair_move", 1)
+        self.assertEqual(tour.length(case, improved), 48)
+
     def test_repairs_are_bounded_and_replayable_for_large_cases(self):
         rng = Random(1387)
         d = [[0] * 64 for _ in range(64)]

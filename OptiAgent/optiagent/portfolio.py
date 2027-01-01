@@ -10,7 +10,7 @@ Case = scheduling.Instance | knapsack.Bag
 Answer = tuple[int, ...]
 
 _SCHEDULE = ("longest", "best_fit", "slack", "difference", "dynamic_target", "subset_fit")
-_PACK = ("density", "value", "adjusted", "value_seed", "scarcity")
+_PACK = ("density", "value", "adjusted", "value_seed", "scarcity", "branch")
 
 _JOB_FIELDS = (
     "size",
@@ -204,6 +204,92 @@ def _subset_fit(case: scheduling.Instance, current: Answer, step: int = 0) -> An
     return current
 
 
+def _bundles(p: Answer, jobs: Answer, room: int, slack: int):
+    """Offer high-fill groups first. Bit k records if a suffix can fill k time units."""
+    flags = (1 << (room + 1)) - 1
+    suffix = [1] * len(jobs)
+    bits = 1
+    for j in range(len(jobs) - 1, 0, -1):
+        suffix[j] = bits
+        d = p[jobs[j]]
+        if d <= room:
+            bits |= (bits << d) & flags
+    need = room - slack
+    while bits and bits.bit_length() > need:
+        fill = bits.bit_length() - 1
+        bits ^= 1 << fill
+        stack = [(1, fill, (jobs[0],))]
+        while stack:
+            start, left, picked = stack.pop()
+            if left == 0:
+                yield picked, room - fill
+                continue
+            for j in range(len(jobs) - 1, start - 1, -1):
+                t = p[jobs[j]]
+                if t > left:
+                    break
+                if j > start and t == p[jobs[j - 1]]:
+                    continue
+                if suffix[j] >> (left - t) & 1:
+                    stack.append((j + 1, left - t, picked + (jobs[j],)))
+
+
+def _try_fill(p: Answer, jobs: Answer, goal: int, bins: int, slack: int, left: list[int]):
+    """Try a few alternative bundles, sharing a strict node cap across probes."""
+    if not left[0]:
+        return None
+    left[0] -= 1
+    if p[jobs[0]] > goal:
+        return None
+    if bins == 1:
+        return (jobs,)
+    if len(jobs) <= bins:
+        return tuple((i,) for i in jobs)
+    # Of the first count*bins+1 jobs, one machine must take count+1.
+    # Even the smallest such group must fit for this target to be viable.
+    for count in range(1, (len(jobs) - 1) // bins + 1):
+        end = count * bins + 1
+        if sum(p[i] for i in jobs[end - count - 1 : end]) > goal:
+            return None
+    for chosen, lost in _bundles(p, jobs, goal - p[jobs[0]], slack):
+        marked = set(chosen)
+        rest = tuple(i for i in jobs if i not in marked)
+        if not rest:
+            return (chosen,)
+        plan = _try_fill(p, rest, goal, bins - 1, slack - lost, left)
+        if plan is not None:
+            return (chosen,) + plan
+        if left[0] <= 0:
+            break
+    return None
+
+
+def _refill(case: scheduling.Instance, incumbent: Answer) -> Answer:
+    """Escape a greedy fill plateau by reopening early group decisions."""
+    p, m = case.jobs, case.machines
+    peak = max(_loads(case, incumbent))
+    bound = case.lower_bound
+    if peak <= bound or peak > 8192 or m < 3 or m > 8 or len(p) > 26:
+        return incumbent
+    left = [18]
+    order = tuple(sorted(range(len(p)), key=lambda i: -p[i]))
+    total = sum(p)
+    for attempt in range(3):
+        if peak <= bound or not left[0]:
+            break
+        target = peak - 1 if attempt == 0 else (peak + bound - 1) // 2
+        plan = _try_fill(p, order, target, m, target * m - total, left)
+        if plan is not None:
+            answer = [0] * len(p)
+            for k, group in enumerate(plan):
+                for i in group:
+                    answer[i] = k
+            peak, incumbent = target, tuple(answer)
+        else:
+            bound = target + 1
+    return incumbent
+
+
 def _schedule(case: scheduling.Instance, method: str) -> Answer:
     p, m = case.jobs, case.machines
     if m >= len(p):
@@ -211,7 +297,7 @@ def _schedule(case: scheduling.Instance, method: str) -> Answer:
     if method == "longest":
         return scheduling.longest_first(case)
     if method == "subset_fit":
-        return _subset_fit(case, scheduling.longest_first(case))
+        return _refill(case, _subset_fit(case, scheduling.longest_first(case)))
     if method == "difference":
         return _difference(case)
     order = sorted(range(len(p)), key=lambda i: -p[i])
@@ -278,11 +364,13 @@ def _pack(case: knapsack.Bag, method: str) -> Answer:
     return knapsack._fill(case, order)[1]
 
 
-def construct(case: Case, method: str) -> Answer:
+def construct(case: Case, method: str, *, stats: knapsack.BranchStats | None = None) -> Answer:
     if method not in methods(case):
         raise ValueError(f"unknown construction method {method!r}")
     if isinstance(case, scheduling.Instance):
         return _schedule(case, method)
+    if method == "branch":
+        return knapsack.branch(case, stats)
     return _pack(case, method)
 
 

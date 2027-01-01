@@ -22,10 +22,14 @@ class Bag:
             raise ValueError("each positive integer item must fit on its own")
 
     @cached_property
+    def _order(self) -> tuple[int, ...]:
+        return tuple(_density_order(self.items))
+
+    @cached_property
     def _fractional(self) -> tuple[int, int, int]:
         """Return scaled upper value, denominator and marginal price numerator."""
         room, total = self.capacity, 0
-        for i in by_density(self):
+        for i in self._order:
             w, v = self.items[i]
             if w > room:
                 return total * w + v * room, w, v
@@ -41,15 +45,22 @@ class Bag:
 
 def value(case: Bag, choice: tuple[int, ...]) -> int:
     """Validate item IDs independently of how a candidate was constructed."""
-    if not isinstance(choice, tuple) or any(
-        type(i) is not int or not 0 <= i < len(case.items) for i in choice
-    ):
+    if not isinstance(choice, tuple):
         raise ValueError("invalid item index")
-    if len(set(choice)) != len(choice):
-        raise ValueError("repeated item")
-    if sum(case.items[i][0] for i in choice) > case.capacity:
+    weight = profit = 0
+    seen = set()
+    for i in choice:
+        if type(i) is not int or not 0 <= i < len(case.items):
+            raise ValueError("invalid item index")
+        if i in seen:
+            raise ValueError("repeated item")
+        seen.add(i)
+        w, p = case.items[i]
+        weight += w
+        profit += p
+    if weight > case.capacity:
         raise ValueError("capacity exceeded")
-    return sum(case.items[i][1] for i in choice)
+    return profit
 
 
 def _density_order(items, *, reverse=True) -> list[int]:
@@ -68,7 +79,8 @@ def _density_order(items, *, reverse=True) -> list[int]:
 
 
 def by_density(case: Bag) -> list[int]:
-    return _density_order(case.items)
+    # Some constructors reorder their own list. Keep the shared order immutable.
+    return list(case._order)
 
 
 def _fill(case: Bag, order, first: int | None = None) -> tuple[int, tuple[int, ...]]:
@@ -132,6 +144,72 @@ def multi_start(case: Bag) -> tuple[int, ...]:
             best, winner = total, choice
             if upper < (best + 1) * w:
                 break
+    return winner
+
+
+BRANCH_LIMIT = 64
+
+
+@dataclass
+class BranchStats:
+    expanded: int = 0
+    complete: bool = False
+    profit: int = 0
+
+
+def branch(case: Bag, stats: BranchStats | None = None) -> tuple[int, ...]:
+    """Explore at most 64 alternative density prefixes with integer bounds."""
+    order = case._order
+    upper, scale, price = case._fractional
+    best, winner = _fill(case, order)
+    slack = upper - (best + 1) * scale
+    expanded = 0
+    stack = []
+    if slack >= 0:
+        fields = []
+        for i in order:
+            w, v = case.items[i]
+            fields.append((i, w, v, v * scale - w * price))
+        # A node stores the next item, free capacity, profit, cumulative
+        # loss against the fractional relaxation, and the selected bits.
+        stack.append((0, case.capacity, 0, 0, 0))
+        best_mask = 0
+        while stack and expanded < BRANCH_LIMIT:
+            pos, room, total, loss, mask = stack.pop()
+            if loss > slack:
+                continue
+            expanded += 1
+            while pos < len(fields):
+                i, w, v, margin = fields[pos]
+                pos += 1
+                # The remaining items have density at most v/w.
+                if (best + 1 - total) * w > room * v:
+                    break
+                # Including a negative margin, or skipping a positive one,
+                # spends part of the gap to the next integer improvement.
+                if w <= room and loss - margin <= slack:
+                    if loss + margin <= slack:
+                        stack.append((pos, room, total, loss + max(0, margin), mask))
+                    room -= w
+                    total += v
+                    mask |= 1 << i
+                    if margin < 0:
+                        loss -= margin
+                elif margin > 0:
+                    loss += margin
+                    if loss > slack:
+                        break
+            if total > best:
+                best, best_mask = total, mask
+                slack = upper - (best + 1) * scale
+                if slack < 0:
+                    break
+        if best_mask:
+            winner = tuple(i for i in order if best_mask >> i & 1)
+    if stats is not None:
+        stats.expanded = expanded
+        stats.profit = best
+        stats.complete = slack < 0 or not stack
     return winner
 
 

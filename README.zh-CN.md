@@ -2,7 +2,7 @@
 
 [English](README.md) · [原实验](docs/experiment.md) · [迁移检验方案](docs/protocol.md) · [实验数据](results/)
 
-**[OptiAgent v0.2.0](OptiAgent/)** 可以在同一批任务中处理排程、背包和旅行商问题。它会选择初始算法、分配剩余尝试次数，并逐次验证改动。进入 `OptiAgent` 目录，运行 `python -B -m optiagent demo --trace` 即可离线查看九道题的求解过程。Windows 用户也可以双击该目录里的 `Run-OptiAgent.cmd`。下方原实验仍在仓库根目录运行。
+**[OptiAgent v0.3.0](OptiAgent/)** 可以在同一批任务中处理排程、背包和旅行商问题。它会选择初始算法、分配剩余尝试次数，并逐次验证改动。进入 `OptiAgent` 目录，运行 `python -B -m optiagent demo --trace` 即可离线查看九道题的求解过程。Windows 用户也可以双击该目录里的 `Run-OptiAgent.cmd`。下方原实验仍在仓库根目录运行。
 
 **手上有 10 道任务、15 次尝试机会，下一次应该给谁？**
 

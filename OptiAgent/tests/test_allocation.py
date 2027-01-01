@@ -125,7 +125,7 @@ class AllocationTests(TestCase):
             original = api.construct
 
             def fail_once(case, method, original=original, **kwargs):
-                if method in ("savings", "priced_path"):
+                if method in ("savings", "priced_path", "cross_path"):
                     return ()
                 return original(case, method, **kwargs)
 

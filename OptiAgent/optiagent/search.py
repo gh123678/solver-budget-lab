@@ -112,7 +112,8 @@ class Judge:
                 self.feedback
                 and api is tour
                 and len(s.case.distances) > 18
-                and action.operation in ("savings", "priced_path", "pair_move")
+                and action.operation
+                in ("savings", "priced_path", "pair_move", "cross_path", "cross_links")
             ):
                 progress = tour.Progress()
                 if action.edit:
@@ -200,6 +201,8 @@ class Judge:
         }
         if progress is not None and verdict in ("accepted", "unchanged"):
             note.update(link_moves=progress.links, simple_moves=progress.simple)
+            if action.operation in ("cross_path", "cross_links"):
+                note["bridge_moves"] = progress.crossings
         s.history.append(note)
         return {
             **note,

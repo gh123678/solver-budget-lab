@@ -20,10 +20,12 @@ def hints(case):
 def repair_ns(case, op):
     if isinstance(case, tour.Tour):
         n = len(case.distances)
-        if op in ("savings", "priced_path", "farthest_insert", "cheapest_insert"):
+        if op in ("savings", "priced_path", "cross_path", "farthest_insert", "cheapest_insert"):
             return 85_000 + 480 * n * n
         if op == "two_opt":
             return 70_000 + 7900 * n
+        if op == "cross_links":
+            return 295_000 + 7300 * n
         if op == "pair_move":
             return 215_000 + 4800 * n
         return 80_000 + 3400 * n
@@ -98,6 +100,8 @@ class Pace:
         quick = free < self.fast + high + self.polish
         if route:
             quick = quick or free < self.full + high
+            # Hold the constructor and repair family fixed across later visits.
+            s.use_bridges = self.counts and not quick
             op = "nearest"
             if not quick:
                 self.polish = max(0, self.polish - spare)

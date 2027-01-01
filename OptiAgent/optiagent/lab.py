@@ -18,6 +18,7 @@ def _revision():
     names = (
         "agents",
         "allocation",
+        "bridges",
         "cardinality",
         "comparison",
         "domain",

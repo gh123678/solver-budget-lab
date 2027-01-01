@@ -94,7 +94,7 @@ print(json.dumps(result))
         batch = {"tasks": [{"name": "path", "case": {"distances": d}}]}
         attempt = run(parse_batch(batch), None, mode="learned", budget=1)
         plan = attempt.states[0].program
-        self.assertEqual(plan.base, "priced_path")
+        self.assertEqual(plan.base, "cross_path")
         self.program.write_text(render(attempt), encoding="utf-8")
         for size in (3, 18, 19, 65):
             new = {

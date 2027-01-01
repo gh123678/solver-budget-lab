@@ -72,13 +72,15 @@ def next_action(s: State) -> Proposal | None:
         if k == "knapsack" and _balance_ready(s):
             return Proposal("refiner", "balanced_exchange", True, 0.0, s.stale + 1)
         for op in EDITS[k]:
+            if op == "pair_move" and s.use_bridges and len(s.solution) > 18:
+                op = "cross_links"
             if op == "exchange" and len(s.case.items) >= 20:
                 op = "wide_exchange"
             if op not in s.attempted_edits:
                 return Proposal("refiner", op, True, 0.0, s.stale + 1)
     for name in STATIC[k]:
         if name == "savings" and len(s.case.distances) > 18:
-            name = "priced_path"
+            name = "cross_path" if s.use_bridges else "priced_path"
         if name == "subset_fit" and s.use_counts:
             name = "bounded_fit"
         if name not in s.tried:
@@ -145,12 +147,13 @@ def _feedback(s, kind, n):
             n <= 18
             or s.quick_route
             or "pair_move" in s.attempted_edits
-            or s.program.base not in ("savings", "priced_path")
+            or "cross_links" in s.attempted_edits
+            or s.program.base not in ("savings", "priced_path", "cross_path")
         ):
             return (0, 0, 0, 0)
         row = s.history[-1]
         moves = row.get("simple_moves", 0)
-        links = row.get("link_moves", 0)
+        links = row.get("link_moves", 0) + row.get("bridge_moves", 0)
         # Measure pressure left on the *incumbent*. Only the priced
         # construction and paid repairs have their neighbor lists ready.
         route = s.solution

@@ -161,11 +161,12 @@ class PricedPathTests(TestCase):
         for n in (3, 12, 18, 19, 70):
             c = sample(n, r, 80)
             t = domain.Task("tour", c)
-            expected = tour.construct(c, "priced_path")
+            expected = tour.construct(c, "cross_path")
+            self.assertNotIn("cross_path", tour.methods(c))
             self.assertNotIn("priced_path", tour.methods(c))
             for mode in allocation.ALLOCATORS:
                 run = search.run((t,), None, mode=mode, budget=1).checked()
                 self.assertEqual(
-                    run.trace[0]["operation"], "priced_path" if n > 18 else "savings"
+                    run.trace[0]["operation"], "cross_path" if n > 18 else "savings"
                 )
                 self.assertEqual(run.states[0].solution, expected)

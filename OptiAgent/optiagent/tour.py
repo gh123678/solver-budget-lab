@@ -8,6 +8,8 @@ from math import isqrt
 from operator import itemgetter
 from random import Random
 
+from . import bridges
+
 Route = tuple[int, ...]
 
 
@@ -56,6 +58,10 @@ class Tour:
                 for row, ids in zip(self.distances, self._near, strict=True)
             )
         return tuple(tuple(sorted(row)[1:3]) for row in self.distances)
+
+    @cached_property
+    def _half_cost(self):
+        return tuple(pair[0] // 2 for pair in self._neighbors)
 
     @cached_property
     def _twice_bound(self) -> int:
@@ -364,9 +370,10 @@ class Progress:
 
     links: int = 0
     simple: int = 0
+    crossings: int = 0
 
 
-def _start_path(case: Tour, progress: Progress | None) -> Route:
+def _start_path(case: Tour, progress: Progress | None, *, cross: bool = False) -> Route:
     """Spend at most nine changes on one path, beginning with the stressed links."""
     n = len(case.distances)
     if n <= 18:
@@ -378,19 +385,38 @@ def _start_path(case: Tour, progress: Progress | None) -> Route:
     width = 10 if n >= 56 else 8
     step = 1
     links = 0
+    table = None
     for _ in range(rounds):
-        changed = _three_link_repair(case, route, step, width=width)
+        if table is None:
+            table = _cut_table(case, route)
+        # On the same route an unsuccessful first pivot has already been
+        # exhausted at this width. Only the rotating pivots are new.
+        changed = _three_link_repair(
+            case, route, step, width=width, table=table, skip_first=step > 1
+        )
         if changed is route:
             step += 1
         else:
             step = 1
+            table = None
             route = changed
             links += 1
-    route, used = _nearby(case, route, 9 - links, ranked=True)
+    cuts = 0
+    if cross:
+        route, cuts = bridges.exchange(case, route)
+    remaining = 9 - links - int(bool(cuts))
+    # A failed bridge pass has already ruled out every improving reversal.
+    settled = cross and cuts == 0
+    used = 0
+    if not settled:
+        route, used = _nearby(case, route, remaining, ranked=True)
     if progress is not None:
         progress.links = links
-        progress.simple = used
-    return _polish(case.distances, route, move_limit=9 - links - used, progress=progress)
+        progress.simple = used + int(cuts == 2)
+        progress.crossings = int(cuts == 4)
+    return _polish(
+        case.distances, route, move_limit=remaining - used, progress=progress, settled=settled
+    )
 
 
 def _nearest(d) -> Route:
@@ -414,8 +440,8 @@ def construct(case: Tour, method: str, *, progress: Progress | None = None) -> R
         if method == "nearest":
             return route
         return _edge_polish(case.distances, route, 8 if method == "quick_path" else 3)
-    if method == "priced_path":
-        return _start_path(case, progress)
+    if method in ("priced_path", "cross_path"):
+        return _start_path(case, progress, cross=method == "cross_path")
     if method not in methods(case):
         raise ValueError("unknown tour construction method")
     if method == "savings":
@@ -709,8 +735,38 @@ def _bridge(d, route: Route, step: int) -> Route:
     return _anchor(ring[:j] + (x,) + ring[j:k] + (y,) + ring[k:])
 
 
+def _cut_table(case: Tour, route: Route):
+    """Reuse work on a route during a run of unsuccessful searches."""
+    n = len(route)
+    d, dist = case.distances, case._neighbors
+    path = route + route
+    costs = [d[x][path[i + 1]] for i, x in enumerate(route)]
+    pos = [0] * n
+    for i, x in enumerate(route):
+        pos[x] = i
+    excess = [2 * costs[i] - dist[x][1] - dist[path[i + 1]][1] for i, x in enumerate(route)]
+    ranked = sorted(range(n), key=excess.__getitem__, reverse=True)
+    # Each end of the last new edge must pay at least half its cheapest
+    # incident distance. The sum of the two floor halves never exceeds
+    # the actual edge cost, including for nonmetric integer distances.
+    floor = case._half_cost
+    room = []
+    for i in range(n):
+        a = costs[i - 1] - floor[route[i - 1]]
+        b = costs[i] - floor[path[i + 1]]
+        room.append(a if a > b else b)
+    return path, costs + costs, pos, ranked, room + room
+
+
 def _three_link_repair(
-    case: Tour, route: Route, step: int, *, width: int = 6, quick: bool = False
+    case: Tour,
+    route: Route,
+    step: int,
+    *,
+    width: int = 6,
+    quick: bool = False,
+    table=None,
+    skip_first=False,
 ) -> Route:
     """Try three-link exchanges around six costly edges, or one in quick mode.
 
@@ -720,24 +776,23 @@ def _three_link_repair(
     """
     d = case.distances
     n = len(route)
-    path = route + route
-    costs = [d[x][path[i + 1]] for i, x in enumerate(route)]
-    edges = costs + costs
     if quick:
         # A rushed pass visits a single cut. Obtain just the two lists
         # required for its endpoints, leaving the all-city index untouched.
+        path = route + route
+        costs = [d[x][path[i + 1]] for i, x in enumerate(route)]
+        edges = costs + costs
         idx = sorted(range(n), key=costs.__getitem__, reverse=True)[(step - 1) % n]
         pivots = (idx,)
+        room = None
     else:
-        near, dist = case._near, case._neighbors
-        pos = [0] * n
-        for i, x in enumerate(route):
-            pos[x] = i
-        excess = [2 * costs[i] - dist[x][1] - dist[path[i + 1]][1] for i, x in enumerate(route)]
-        ranked = sorted(range(n), key=excess.__getitem__, reverse=True)
+        near = case._near
+        path, edges, pos, ranked, room = table if table is not None else _cut_table(case, route)
         start = 5 * (step - 1) % (n - 1)
         others = ranked[1:]
-        pivots = ranked[:1] + (others[start:] + others[:start])[:5]
+        pivots = (others[start:] + others[:start])[:5]
+        if not skip_first:
+            pivots.insert(0, ranked[0])
     gain = 0
     for i in pivots:
         x, a = path[i], path[i + 1]
@@ -749,15 +804,22 @@ def _three_link_repair(
             left = [(pos[u] - i) % n + i for u in near[x][:width] if u != a]
             ends = [(pos[v] - i) % n + i for v in near[a][:width] if v != x]
         right = []
+        da, dx = d[a], d[x]
+        ceiling = None
         for q in ends:
-            dv = d[a][path[q]]
-            right.append((q, dv, max(edges[q - 1], edges[q]) - dv))
+            dv = da[path[q]]
+            extra = (room[q] if room is not None else max(edges[q - 1], edges[q])) - dv
+            right.append((q, dv, extra))
+            if ceiling is None or extra > ceiling:
+                ceiling = extra
+        if not right:
+            continue
+        removed = edges[i]
         for p in left:
-            credit = edges[i] - d[x][path[p]]
-            # The two remaining cuts contribute at most the larger
-            # incident cost at p plus the larger one at q, even if p == q.
-            # Ignore the nonnegative final link when bounding the gain.
-            upper = credit + max(edges[p - 1], edges[p])
+            credit = removed - dx[path[p]]
+            upper = credit + (room[p] if room is not None else max(edges[p - 1], edges[p]))
+            if upper + ceiling <= gain:
+                continue
             for q, dv, extra in right:
                 if upper + extra <= gain:
                     continue
@@ -828,9 +890,9 @@ def _reconnect(d, route: Route) -> Route:
     return route[: i + 1] + _reordered(a, b, variant) + route[k + 1 :]
 
 
-def _polish(d, route, step=1, move_limit=9, *, progress=None):
+def _polish(d, route, step=1, move_limit=9, *, progress=None, settled=False):
     for offset in range(min(move_limit, 6) if len(route) <= 18 else move_limit):
-        changed = _two_opt(d, route, step + offset)
+        changed = route if settled and offset == 0 else _two_opt(d, route, step + offset)
         if changed is route:
             changed = _relocate(d, route, step + offset, (1,))
         if changed is route:
@@ -841,6 +903,34 @@ def _polish(d, route, step=1, move_limit=9, *, progress=None):
     return route
 
 
+def _cross_links(case: Tour, route: Route, step: int, progress: Progress | None) -> Route:
+    """Try a bridge between two short three-cut searches. At most four changes."""
+    table = _cut_table(case, route)
+    first = _three_link_repair(case, route, step, table=table)
+    middle, cuts = bridges.exchange(case, first)
+    if middle is route:
+        second = _three_link_repair(case, middle, step + 1, width=8, table=table)
+    else:
+        second = _three_link_repair(case, middle, 1, width=8)
+    links = int(first is not route) + int(second is not middle)
+    if progress is not None:
+        progress.links = links
+        progress.crossings = int(cuts == 4)
+        progress.simple = int(cuts == 2)
+    remaining = min(2, 4 - links - int(bool(cuts)))
+    settled = cuts == 0 and second is middle
+    if 2 * case._violations > len(route):
+        if settled:
+            return second
+        out, moves = _nearby(case, second, remaining)
+        if progress is not None:
+            progress.simple += moves
+        return out
+    return _polish(
+        case.distances, second, step, move_limit=remaining, progress=progress, settled=settled
+    )
+
+
 def improve(
     case: Tour, incumbent: Route, edit: str, step: int, *, progress: Progress | None = None
 ) -> Route:
@@ -848,6 +938,11 @@ def improve(
     _check_step(step)
     length(case, incumbent)
     d = case.distances
+    if edit == "cross_links":
+        if len(incumbent) > 18:
+            return _cross_links(case, incumbent, step, progress)
+        # Replaying a saved recipe on a smaller map uses its compact repair.
+        edit = "pair_move"
     if edit == "pivot_polish":
         if step > 8:
             raise ValueError("Invalid number of pivot scans")

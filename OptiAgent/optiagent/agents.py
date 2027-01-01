@@ -56,6 +56,7 @@ class State:
     quick_route: str | None = None
     count_complete: bool = False
     use_counts: bool = False
+    use_bridges: bool = True
 
     @property
     def complete(self):

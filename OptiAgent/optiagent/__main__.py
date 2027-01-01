@@ -4,11 +4,12 @@ import argparse
 import json
 from pathlib import Path
 
+from .allocation import ALLOCATORS, digest, read_allocator
 from .domain import batch, bound, family, parse_batch
 from .evaluate import benchmark
 from .export import render
 from .model import read_model, train
-from .search import STRATEGIES, run
+from .search import RUN_MODES, run
 
 
 def _unique(pairs):
@@ -37,6 +38,17 @@ def save(path, content):
 def parser():
     p = argparse.ArgumentParser(prog="optiagent", description="Local solver portfolio")
     sub = p.add_subparsers(dest="cmd", required=True)
+    lab = sub.add_parser(
+        "learn", help="Continue local allocation research through a numbered round"
+    )
+    lab.add_argument("--workspace", type=Path, default=Path("runs/learning"))
+    lab.add_argument("--through", type=int, default=1, help="Last round to complete, inclusive")
+    lab.add_argument(
+        "--size", type=int, default=72, help="Fresh check batches per group (12..192)"
+    )
+    lab.add_argument(
+        "--series", type=int, default=0, help="Independent seed namespace (0..999)"
+    )
     fit = sub.add_parser("train", help="Fit a new policy on synthetic training data")
     fit.add_argument("--count", type=int, default=1024, help="Cases per family")
     fit.add_argument("--out", type=Path, required=True)
@@ -46,7 +58,8 @@ def parser():
         ("bench", "Compare matched policies with exact references"),
     ):
         q = sub.add_parser(name, help=note)
-        q.add_argument("--policy", type=Path, help="Use a trained JSON policy")
+        q.add_argument("--policy", type=Path, help="Use a trained JSON policy for A-D")
+        q.add_argument("--allocator", type=Path, help="Use a frozen learned allocator")
         q.add_argument("--budget", type=int, default=15, help="Total constructor/edit attempts")
         q.add_argument(
             "--time-ms", type=float, help="Also reject proposals finishing past this deadline"
@@ -59,7 +72,7 @@ def parser():
             continue
         if name == "solve":
             q.add_argument("input", type=Path)
-        q.add_argument("--mode", choices=STRATEGIES, default="D")
+        q.add_argument("--mode", choices=RUN_MODES)
         q.add_argument("--emit", type=Path, help="Export a replay-checked Python solver")
         q.add_argument("--trace", action="store_true")
         q.add_argument(
@@ -71,6 +84,12 @@ def parser():
 
 
 def execute(opt):
+    if opt.cmd == "learn":
+        from .lab import learn
+
+        leader = learn(opt.workspace, opt.through, opt.size, opt.series)
+        print(f"Selected allocator  {leader}" if leader else "Retained the focus control")
+        return 0
     paths = [x for x in (opt.out, getattr(opt, "emit", None)) if x is not None]
     if len(set(p.resolve() for p in paths)) != len(paths):
         raise ValueError("Use separate destinations")
@@ -82,9 +101,17 @@ def execute(opt):
         save(opt.out, json.dumps(data, separators=(",", ":"), allow_nan=False))
         print(f"Trained on {3 * opt.count} cases. Saved {opt.out}")
         return 0
-    model = read_model(opt.policy)
     if opt.cmd == "bench":
-        data = benchmark(model, opt.split, opt.batches, opt.budget, opt.time_ms, opt.offset)
+        model = read_model(opt.policy)
+        data = benchmark(
+            model,
+            opt.split,
+            opt.batches,
+            opt.budget,
+            opt.time_ms,
+            opt.offset,
+            allocator=read_allocator(opt.allocator),
+        )
         print(f"{opt.split} / {data['cases']} cases / {opt.budget} trials per batch")
         print("method     score    feasible  optimal  median ms  vs static (pp)")
         for key, r in data["summary"].items():
@@ -95,6 +122,13 @@ def execute(opt):
             )
         code = 0
     else:
+        mode = opt.mode or ("D" if opt.policy or opt.local_port is not None else "learned")
+        if opt.policy and mode in ALLOCATORS:
+            raise ValueError("Use --allocator for learned mode and --policy for A-D")
+        if opt.allocator and mode != "learned":
+            raise ValueError("--allocator requires learned mode")
+        allocator = read_allocator(opt.allocator) if mode == "learned" else None
+        model = read_model(opt.policy) if mode not in ALLOCATORS else None
         advisor = None
         if opt.local_port is not None:
             from .advisor import LocalAdvisor
@@ -104,7 +138,8 @@ def execute(opt):
         result = run(
             tasks,
             model,
-            mode=opt.mode,
+            mode=mode,
+            allocator=allocator,
             budget=opt.budget,
             time_ms=opt.time_ms,
             advisor=advisor,
@@ -112,13 +147,15 @@ def execute(opt):
         )
         data = result.record()
         data["time_ms"] = opt.time_ms
+        if allocator is not None:
+            data["allocator_id"] = digest(allocator)
         if opt.trace:
             for i, row in enumerate(result.trace, 1):
                 print(
                     f"{i:3} {row['task']:14} {row['actor']:12} {row['operation']:18} "
                     f"{row['verdict']:10} {row['before']} -> {row['best']}"
                 )
-        print(f"{opt.mode} / {len(result.trace)} of {opt.budget} attempts / {result.stop}")
+        print(f"{mode} / {len(result.trace)} of {opt.budget} attempts / {result.stop}")
         code = 0
         for s in result.states:
             if s.best is None:

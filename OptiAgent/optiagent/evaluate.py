@@ -8,8 +8,9 @@ from random import Random
 from statistics import fmean, median
 
 from . import knapsack, scheduling, tour
+from .allocation import digest
 from .domain import FAMILIES, batch, family, quality, signature
-from .search import MODES, STRATEGIES, run
+from .search import RUN_MODES, STRATEGIES, run
 
 
 def reference(case):
@@ -33,7 +34,9 @@ def paired(nums):
     }
 
 
-def benchmark(model, split="dev", count=10, budget=15, time_ms=None, offset=0):
+def benchmark(
+    model, split="dev", count=10, budget=15, time_ms=None, offset=0, *, allocator=None
+):
     if (
         split not in {"dev", "test", "shift"}
         or type(count) is not int
@@ -43,6 +46,9 @@ def benchmark(model, split="dev", count=10, budget=15, time_ms=None, offset=0):
     if type(offset) is not int or offset < 0:
         raise ValueError("Invalid batch offset")
     training = {v for spec in model["families"].values() for v in spec["training_ids"]}
+    strategies = STRATEGIES if allocator is None else RUN_MODES
+    if allocator is not None:
+        training.update(allocator["training_ids"])
     seen = set()
     records = []
     for i in range(offset, offset + count):
@@ -52,9 +58,16 @@ def benchmark(model, split="dev", count=10, budget=15, time_ms=None, offset=0):
             raise ValueError("Duplicate case across splits or batches")
         seen.update(ids)
         # Fresh objects prevent cached bounds from leaking across timed runs.
-        modes = STRATEGIES[i % len(STRATEGIES) :] + STRATEGIES[: i % len(STRATEGIES)]
+        modes = strategies[i % len(strategies) :] + strategies[: i % len(strategies)]
         outputs = {
-            m: run(deepcopy(tasks), model, mode=m, budget=budget, time_ms=time_ms)
+            m: run(
+                deepcopy(tasks),
+                model,
+                mode=m,
+                budget=budget,
+                time_ms=time_ms,
+                allocator=allocator if m == "learned" else None,
+            )
             for m in modes
         }
         for result in outputs.values():
@@ -89,7 +102,7 @@ def benchmark(model, split="dev", count=10, budget=15, time_ms=None, offset=0):
             }
         )
     aggregate = {}
-    for j, m in enumerate(STRATEGIES):
+    for j, m in enumerate(strategies):
         rr = [item["runs"][m] for item in records]
         scores = [s for row in rr for s in row["scores"]]
         aggregate[m] = {
@@ -117,7 +130,7 @@ def benchmark(model, split="dev", count=10, budget=15, time_ms=None, offset=0):
         if m != "static" and j:
             for key, other in (
                 ("vs_base", "baseline"),
-                ("vs_previous", MODES[j - 1]),
+                ("vs_previous", strategies[j - 1]),
                 ("vs_static", "static"),
             ):
                 aggregate[m][key] = paired(
@@ -134,6 +147,7 @@ def benchmark(model, split="dev", count=10, budget=15, time_ms=None, offset=0):
         "model_id": sha256(
             dumps(model, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest(),
+        **({"allocator_id": digest(allocator)} if allocator is not None else {}),
         "summary": aggregate,
         "records": records,
     }

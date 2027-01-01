@@ -1,0 +1,152 @@
+"""Offline-only counterfactuals for the fixed, independent action streams."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import log1p
+from statistics import fmean
+from time import perf_counter_ns
+
+from .agents import State
+from .allocation import FIELDS, features, next_action, priority, validate
+from .domain import FAMILIES, family, measure, signature
+from .search import Judge
+
+DEPTH = 12
+SLOTS = (3, 6, 12)
+
+
+@dataclass(frozen=True)
+class Stream:
+    kind: str
+    case_id: str
+    observations: tuple
+    rewards: tuple
+    attempts: int
+
+
+def observe(task, depth=DEPTH):
+    """Pay for an offline rollout. A feature row always precedes its own trial."""
+    state = State(task, None)
+    judge = Judge()
+    xs, ys = [], []
+    kind = family(task.case)
+    for _ in range(depth + 1):
+        action = next_action(state)
+        if action is None:
+            break
+        before = state.best
+        if before is not None:
+            xs.append(features(state))
+        result = judge.trial(state, action, None, perf_counter_ns)
+        if result["verdict"] not in ("accepted", "unchanged"):
+            raise ValueError("Invalid rollout")
+        if before is not None:
+            # Positive log gains telescope within each case, independent of units.
+            y = log1p((state.best - before) / before)
+            ys.append(y if kind == "knapsack" else -y)
+    if (
+        not state.program
+        or state.program.replay(task.case) != state.solution
+        or measure(task.case, state.solution) != state.best
+    ):
+        raise ValueError("Unverified rollout")
+    return Stream(kind, signature(task.case), tuple(xs), tuple(ys), len(state.history))
+
+
+def replay(batch, mode, policy=None, slots=SLOTS):
+    """Prefix simulation for development, valid only without a wall-clock limit."""
+    pos = [0] * len(batch)
+    curve = [0.0]
+    for _ in range(max(slots)):
+        pick = max(
+            (
+                (priority(mode, t.kind, t.observations[pos[i]], policy), -pos[i], -i)
+                for i, t in enumerate(batch)
+                if pos[i] < len(t.rewards)
+            ),
+            default=None,
+        )
+        gain = 0.0
+        if pick:
+            i = -pick[2]
+            gain = batch[i].rewards[pos[i]]
+            pos[i] += 1
+        curve.append(curve[-1] + gain)
+    return tuple(curve[k] for k in slots)
+
+
+def ceiling(batch, slots=SLOTS):
+    """Best *hindsight* allocation of measured prefixes, never an optimum of the task."""
+    cap = max(slots)
+    dp = [0.0] * (cap + 1)
+    for t in batch:
+        options = [0.0]
+        for gain in t.rewards[:cap]:
+            options.append(options[-1] + gain)
+        dp = [
+            max(dp[k - j] + v for j, v in enumerate(options[: k + 1])) for k in range(cap + 1)
+        ]
+    return tuple(dp[k] for k in slots)
+
+
+def misses(batch, incumbent):
+    scores = replay(batch, "learned" if incumbent else "focus", incumbent)
+    return max(0.0, fmean(a - b for a, b in zip(ceiling(batch), scores, strict=True)))
+
+
+def _tree(rows, depth=6, minimum=32):
+    """Weighted least squares with minimum raw support on both sides."""
+    total = sum(w for _, _, w in rows)
+    avg = sum(y * w for _, y, w in rows) / total if total else 0.0
+    if not depth or len(rows) < minimum * 2 or avg == 0:
+        return round(avg, 10)
+    best = 0.0
+    split = None
+    for j in range(len(FIELDS)):
+        order = sorted((x[j], y, w) for x, y, w in rows)
+        count = acc = 0
+        for i, (v, y, w) in enumerate(order):
+            if minimum <= i <= len(order) - minimum and v > order[i - 1][0]:
+                improvement = (acc - avg * count) ** 2 / (count * (total - count))
+                if improvement > best + 1e-20:
+                    best = improvement
+                    split = (j, v)
+            count += w
+            acc += y * w
+    if split is None:
+        return round(avg, 10)
+    j, v = split
+    lo = [row for row in rows if row[0][j] < v]
+    hi = [row for row in rows if row[0][j] >= v]
+    return [j, v, _tree(lo, depth - 1, minimum), _tree(hi, depth - 1, minimum)]
+
+
+def fit(batches, horizon=1, hard=()):
+    """Only synthetic fit batches enter this function. Hard batches get triple weight."""
+    if type(horizon) is not int or not 1 <= horizon <= DEPTH:
+        raise ValueError("Invalid learning horizon")
+    rows = {kind: [] for kind in FAMILIES}
+    ids = set()
+    for i, batch in enumerate(batches):
+        for t in batch:
+            if t.case_id in ids:
+                raise ValueError("Duplicate training case")
+            ids.add(t.case_id)
+            for k, x in enumerate(t.observations):
+                # Some useful repairs require first crossing an unproductive trial.
+                gain = target = 0.0
+                for j, value in enumerate(t.rewards[k : k + horizon], 1):
+                    gain += value
+                    target = max(target, gain / j)
+                rows[t.kind].append((x, target, 3 if i in hard else 1))
+    return validate(
+        {
+            "format": "optia-gain-1",
+            "fields": list(FIELDS),
+            "depth": DEPTH,
+            "horizon": horizon,
+            "trees": {kind: _tree(values) for kind, values in rows.items()},
+            "training_ids": sorted(ids),
+        }
+    )

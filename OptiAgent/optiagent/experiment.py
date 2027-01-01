@@ -1,0 +1,193 @@
+"""Train on failed allocations, select on development batches, then challenge once."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from copy import deepcopy
+from math import log
+from statistics import fmean
+
+from . import learning
+from .allocation import digest
+from .domain import batch, family, signature
+from .evaluate import paired
+from .scenarios import scenario
+from .search import run
+
+GROUPS = ("balanced", "varied", "shifted", "single", "noisy")
+BUDGETS = tuple(9 + x for x in learning.SLOTS)
+
+
+def _claim(ids, seen):
+    if len(set(ids)) != len(ids) or not seen.isdisjoint(ids):
+        raise ValueError("Repeated case across experiment splits")
+    seen.update(ids)
+
+
+def _trajectories(split, index, group):
+    return tuple(learning.observe(t) for t in scenario(split, index, group))
+
+
+def propose(start, size, incumbent, rehearse, seen, previous_fit):
+    """Previous mistakes come from fit data only. No measured check scores enter training."""
+    indices = list(range(start, start + 4 * size)) + list(rehearse)
+    batches = []
+    errors = []
+    for i in indices:
+        paths = _trajectories("fit", i, "noisy" if i % 2 else "balanced")
+        batches.append(paths)
+        errors.append(learning.misses(paths, incumbent))
+    training_ids = [t.case_id for paths in batches for t in paths]
+    # Prior fit batches may be intentionally reused, never a check or selection batch.
+    _claim(training_ids, seen)
+    seen.update(previous_fit)
+    ranked = sorted(range(len(indices)), key=errors.__getitem__, reverse=True)
+    hard = set(ranked[: len(indices) // 4])
+    candidates = {}
+    for horizon in (1, 3):
+        for emphasis in (False, True):
+            name = f"h{horizon}" + ("-hard" if emphasis else "")
+            candidates[name] = learning.fit(batches, horizon, hard if emphasis else ())
+    scores = {k: {} for k in candidates}
+    attempts = sum(t.attempts for paths in batches for t in paths)
+    train_attempts = attempts
+    select_ids = []
+    for group in GROUPS:
+        totals = defaultdict(list)
+        for i in range(start, start + size // 2):
+            paths = _trajectories("select", i, group)
+            ids = [t.case_id for t in paths]
+            _claim(ids, seen)
+            select_ids.extend(ids)
+            attempts += sum(t.attempts for t in paths)
+            control = fmean(learning.replay(paths, "focus"))
+            for name, p in candidates.items():
+                gain = fmean(learning.replay(paths, "learned", p)) - control
+                totals[name].append(100 * gain / len(paths))
+        for name in candidates:
+            scores[name][group] = round(fmean(totals[name]), 9)
+
+    def merit(name):
+        values = scores[name].values()
+        return fmean(values) + min(0.0, min(values))
+
+    winner = max(candidates, key=merit)
+    return {
+        "choice": winner,
+        "development_log_pct": scores,
+        "fit_attempts": train_attempts,
+        "development_attempts": attempts - train_attempts,
+        "fit_regret_log_pct": round(100 * fmean(errors) / 9, 9),
+        "rehearse": [indices[j] for j in ranked[: size // 2] if errors[j] > 1e-12],
+        "selected_ids": select_ids,
+        "policy": candidates[winner],
+    }
+
+
+def _prefixes(tasks, mode, model, allocator):
+    """Run the actual solver. Trial-only budgets give identical deterministic prefixes."""
+    answer = run(
+        deepcopy(tasks), model, mode=mode, allocator=allocator, budget=max(BUDGETS)
+    ).checked()
+    current = {}
+    rows = []
+    j = 0
+    for cap in BUDGETS:
+        while j < min(cap, len(answer.trace)):
+            step = answer.trace[j]
+            if step["verdict"] not in ("accepted", "unchanged"):
+                raise ValueError("Invalid verification trial")
+            current[step["task"]] = step["best"]
+            j += 1
+        if len(current) != len(tasks) or None in current.values():
+            raise ValueError("Incomplete verification")
+        rows.append([current[t.name] for t in tasks])
+    return rows, len(answer.trace)
+
+
+def _summary(observations):
+    delta = paired(observations)
+    return {
+        "log_pct": delta["delta_pp"],
+        "interval": delta["batch_ci95_pp"],
+        **{k: delta[k] for k in ("wins", "ties", "losses")},
+    }
+
+
+def decision(evidence):
+    """Screen challengers conservatively. A release still needs independent evaluation."""
+    reasons = []
+    for tag, row in evidence.items():
+        if tag in ("focus", "previous"):
+            if row["interval"] is None or row["interval"][0] <= 0 or row["log_pct"] < 0.004:
+                reasons.append(f"{tag}/inconclusive")
+            for field in ("groups", "families", "budgets"):
+                for name, value in row[field].items():
+                    if value < -0.03:
+                        reasons.append(f"{tag}/{field}/{name}")
+        if row["log_pct"] < -0.01:
+            reasons.append(f"{tag}/overall")
+        if row["small"] < -0.015:
+            reasons.append(f"{tag}/small")
+    return sorted(reasons)
+
+
+def challenge(start, size, candidate, incumbent, model, seen):
+    """Verify one frozen candidate on fresh batches with no opportunity to refit."""
+    policies = {"focus": ("focus", None), "recent": ("recent", None), "D": ("D", None)}
+    if incumbent:
+        policies["previous"] = ("learned", incumbent)
+    policies["candidate"] = ("learned", candidate)
+    columns = {key: defaultdict(list) for key in policies if key != "candidate"}
+    check_ids = []
+    attempts = 0
+    frozen = digest(candidate)
+    for group in (*GROUPS, "small"):
+        for i in range(start, start + size):
+            tasks = (
+                batch("dev", 2_000_000_000 + i)
+                if group == "small"
+                else scenario("check", i, group)
+            )
+            ids = [signature(t.case) for t in tasks]
+            _claim(ids, seen)
+            check_ids.extend(ids)
+            kinds = [family(t.case) for t in tasks]
+            outcomes = {}
+            for name, (mode, weights) in policies.items():
+                outcomes[name], used = _prefixes(tasks, mode, model, weights)
+                attempts += used
+            for name, target in columns.items():
+                gains = []
+                for cap, trial, base in zip(
+                    BUDGETS, outcomes["candidate"], outcomes[name], strict=True
+                ):
+                    row = []
+                    for kind, a, b in zip(kinds, trial, base, strict=True):
+                        diff = 100 * log(a / b) * (1 if kind == "knapsack" else -1)
+                        row.append(diff)
+                        if group != "small":
+                            target[kind].append(diff)
+                    gains.append(fmean(row))
+                    if group != "small":
+                        target[cap].append(gains[-1])
+                target[group].append(fmean(gains))
+    if digest(candidate) != frozen:
+        raise ValueError("Candidate changed during verification")
+    evidence = {}
+    for tag, target in columns.items():
+        evidence[tag] = {
+            **_summary([x for g in GROUPS for x in target[g]]),
+            "small": round(fmean(target["small"]), 7),
+            "groups": {g: round(fmean(target[g]), 7) for g in GROUPS},
+            "budgets": {str(b): round(fmean(target[b]), 7) for b in BUDGETS},
+            "families": {
+                k: round(fmean(target[k]), 7) for k in ("tour", "schedule", "knapsack")
+            },
+        }
+    return {
+        "against": evidence,
+        "reasons": decision(evidence),
+        "check_ids": check_ids,
+        "check_attempts": attempts,
+    }

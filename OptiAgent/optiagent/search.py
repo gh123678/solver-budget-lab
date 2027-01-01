@@ -7,13 +7,14 @@ from dataclasses import asdict, dataclass
 from heapq import heappop, heappush
 from time import perf_counter_ns
 
-from . import knapsack, tour
+from . import allocation, knapsack, tour
 from .agents import STATIC, Council, Proposal, State
 from .domain import Task, better, bound, family, library, measure, signature
 from .model import predict
 
 MODES = ("baseline", "A", "B", "C", "D")
 STRATEGIES = (*MODES, "static")
+RUN_MODES = (*STRATEGIES, *allocation.ALLOCATORS)
 
 
 @dataclass
@@ -193,8 +194,9 @@ def run(
     advisor=None,
     call_limit=3,
     clock=perf_counter_ns,
+    allocator=None,
 ) -> Run:
-    if mode not in STRATEGIES:
+    if mode not in RUN_MODES:
         raise ValueError("Invalid strategy")
     if type(budget) is not int or not 1 <= budget <= 10000:
         raise ValueError("Budget must be 1..10000")
@@ -210,6 +212,11 @@ def run(
         raise ValueError("Invalid tasks")
     if advisor is not None and mode != "D":
         raise ValueError("Local adviser requires D")
+    ranked = mode in allocation.ALLOCATORS
+    if allocator is not None and mode != "learned":
+        raise ValueError("Custom allocator requires learned mode")
+    if mode == "learned" and allocator is None:
+        allocator = allocation.default_allocator()
     started = clock()
     deadline = None if time_ms is None else started + int(time_ms * 1_000_000)
     states = [State(task, None) for task in tasks]
@@ -222,10 +229,12 @@ def run(
     # Only the attempted task's priority can change. Fresh tasks get the
     # first pass in input order. A stable index breaks ties on later rounds.
     queue = [(0, 0.0, 0, i) for i in range(len(states))]
-    adaptive = mode in ("B", "C", "D")
+    adaptive = mode in ("B", "C", "D") or ranked
     repairs = mode in ("C", "D")
     exhausted = False
-    coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
+    coverage = (
+        _Coverage(states[:budget]) if (mode == "D" or ranked) and deadline is not None else None
+    )
     for _ in range(budget):
         if deadline is not None and clock() >= deadline:
             stop = "time"
@@ -238,9 +247,13 @@ def run(
                 if quick is not None:
                     options = [quick]
                     break
-            if mode not in ("baseline", "static") and s.estimate is None:
-                s.estimate = predict(s.case, model)
-            options = council.proposals(s, mode)
+            if ranked:
+                proposal = allocation.next_action(s)
+                options = [proposal] if proposal else []
+            else:
+                if mode not in ("baseline", "static") and s.estimate is None:
+                    s.estimate = predict(s.case, model)
+                options = council.proposals(s, mode)
             if options:
                 break
             # Specialist feedback may reorder options but cannot add any.
@@ -299,7 +312,21 @@ def run(
             exhausted = True
         elif budget > len(states) and len(trace) < budget and s.best != s.limit:
             depth = len(s.history)
-            rank = (1, -s.priority(repairs)) if adaptive else (depth, 0.0)
+            if ranked:
+                score = (
+                    allocation.priority(
+                        mode,
+                        family(s.case),
+                        allocation.features(s, structure=mode == "learned"),
+                        allocator,
+                    )
+                    if s.best is not None
+                    else 2.0
+                )
+                trace[-1]["next_priority"] = score
+                rank = (1, -score)
+            else:
+                rank = (1, -s.priority(repairs)) if adaptive else (depth, 0.0)
             heappush(queue, (*rank, depth, index))
     token_end = getattr(advisor, "tokens", 0)
     tokens = (

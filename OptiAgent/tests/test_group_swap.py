@@ -55,8 +55,16 @@ class GroupExchangeTests(TestCase):
             self.assertEqual(allocation.features(run.states[0])[-3:], (0, 0, 0))
             self.assertFalse(run.states[0].complete)
 
-    def test_stall_leaves_the_plan_intact(self):
+    def test_proven_schedule_does_not_spend_a_second_attempt(self):
         task = jobs(0)
+        run = search.run((task,), None, mode="learned", budget=3).checked()
+        self.assertEqual(len(run.trace), 1)
+        self.assertGreater(task.case.count_bound, task.case.lower_bound)
+        self.assertEqual(run.states[0].best, task.case.count_bound)
+        self.assertTrue(run.record()["results"][0]["reached_bound"])
+
+    def test_stall_leaves_the_plan_intact(self):
+        task = jobs(1)
         run = search.run((task,), None, mode="focus", budget=3).checked()
         self.assertEqual(run.trace[1]["operation"], "group_swap")
         self.assertEqual(run.trace[1]["verdict"], "unchanged")

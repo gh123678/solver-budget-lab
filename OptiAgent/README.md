@@ -1,4 +1,4 @@
-# OptiAgent 0.10.0
+# OptiAgent 0.11.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -25,7 +25,17 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 
 大图的 `pair_move` 在代价偏高的边附近尝试三条边的重连。每轮最多检查 6 个主要切口，每端取最近的 6 个候选点。一次调用最多接受 4 次局部调整，仍按一次修复计费。小图在修复停滞后可以换用最远点插入法重建一次，这次尝试也计入总预算。上述次数只限定搜索工作量，不能证明得到了全局最短路线。
 
-若要重放旧版导出的路线程序，请配合原版本运行。模型参数、修复方法和实验目录都与对应版本配套。当前模型由下方实验的第二轮选出。第一轮的平均收益低于替换门槛，后两轮未能稳定超过第二轮。
+若要重放旧版导出的路线程序，请配合原版本运行。模型参数、修复方法和实验目录都与对应版本配套。当前随附的分配模型来自 0.8 版的第二轮训练。后续版本调整了求解和限时策略。
+
+### 排程里怎样提前确认最优
+
+两台机器要分配四件耗时分别为 6、6、6、1 的作业。平均工时向上取整只有 10，但三件耗时 6 的作业中，至少两件必须由同一台机器承担。所以最多用时 12 的排程就已最优。这时程序能把剩余机会分给别的题。
+
+`bounded_fit` 先按工时从长到短检查每个前缀。设前缀有 `(q - 1) × m + k` 件作业，`m` 是机器数，`1 ≤ k ≤ m`。按前缀作业数排序，前 k 台机器至少要承担 `q × k` 件，否则第 k 台至多承担 q−1 件，所有机器加起来无法完成这个前缀。取前缀里最短的 `q × k` 件，工时总和除以 k 后向上取整，就是工期下界。程序还会比较两种可能，一台机器至少承担 q+1 件，或至少 k 台各承担 q 件。两种情形得到的下界取小值才对两者都有效。
+
+构造时先按最长作业优先排程，再检查单件转移、交换和停滞时的两件换一件。交换最多做 20 轮，每轮最多考虑 12 台较轻的机器，所有交换共用 1,400 次组合比较。随后最多探测 4 个装填目标，根据剩余作业的平均工时调整每台机器的目标。小规模排程可在 18 个搜索节点内尝试其他分组。整套构造计一次尝试，失败的装填只影响下次探测，不会提高证明用的下界。获准的后续修复另计次数。
+
+当限时不足以覆盖整批和后续修复时，控制器可为这道排程沿用较便宜的构造和原始下界。具体方法保存在结果的 `program.base`，使用的下界保存在 `bound`。D 和原有固定策略仍可使用 `subset_fit`。
 
 ### 排程和背包的第二次尝试
 
@@ -58,10 +68,10 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 ### 本地继续训练
 
 ```bash
-python -B -m optiagent learn --workspace runs/learning-v10 --through 4 --size 96 --series 9 --start-allocator optiagent/allocator.json
+python -B -m optiagent learn --workspace runs/learning-v11 --through 4 --size 96 --series 10 --start-allocator optiagent/allocator.json
 ```
 
-以上命令从 0.9 版保留的分配策略开始，复现四轮不计时的候选筛选。限时调度使用当前批次内的耗时，不把计时噪声拿来训练分配模型。首次运行时，`--start-allocator` 指定的模型会保存在实验目录的 `initial.json`。候选未通过筛选时保留当前模型。续跑可以省略 `--start-allocator`，程序会读回保存的起点，并核对它是否与最初的设置一致。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
+以上命令从 0.10 版保留的分配策略开始，复现四轮不计时的候选筛选。限时调度使用当前批次内的耗时，不把计时噪声拿来训练分配模型。首次运行时，`--start-allocator` 指定的模型会保存在实验目录的 `initial.json`。候选未通过筛选时保留当前模型。续跑可以省略 `--start-allocator`，程序会读回保存的起点，并核对它是否与最初的设置一致。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
 
 1. **定位失误。** 在训练集上，每题构造一个解并最多再试 12 次。每一步都用求解时相同的验算器。用动态规划回看实际测过的步骤，在额外 3、6、12 次机会下找出可以改进最多的分配。这只衡量已测步骤中的机会损失。训练和回放消耗单独统计。
 2. **提出改进。** 从训练中的背包扩大交换记录估计收益。有至少 32 条可用记录才允许调整该操作的优先级。比较向前看 1 步和 3 步的模型，以及是否给失误最大的四分之一训练批次三倍权重。下一轮可重用部分困难训练批次。开发集和验证集都不能加入训练。
@@ -71,7 +81,7 @@ python -B -m optiagent learn --workspace runs/learning-v10 --through 4 --size 96
 每轮保留 `proposal.json`、`allocator.json` 和 `outcome.json`。运行结束时显示的路径指向选中模型。有候选落选时，最后一轮文件可能与选中模型不同。下列命令演示如何指定一个快照试跑。训练不会修改程序自带的模型，也不会启用定时任务或推送文件。
 
 ```bash
-python -B -m optiagent demo --allocator runs/learning-v10/initial.json --trace
+python -B -m optiagent demo --allocator runs/learning-v11/initial.json --trace
 ```
 
 ### 限时运行
@@ -124,8 +134,8 @@ python -B my_solver.py examples/batch.json
 
 ```bash
 python -B -m optiagent bench --split dev --batches 10 --budget 15
-python -B -m optiagent bench --split test --offset 361000 --batches 240 --budget 15 --out runs/test.json
-python -B -m optiagent bench --split shift --offset 361000 --batches 240 --budget 15 --out runs/shift.json
+python -B -m optiagent bench --split test --offset 571000 --batches 240 --budget 15 --out runs/test.json
+python -B -m optiagent bench --split shift --offset 571000 --batches 240 --budget 15 --out runs/shift.json
 python -B -m optiagent bench --split test --offset 800 --batches 100 --budget 150 --time-ms 3
 python -B -m optiagent train --count 1024 --out runs/policy.json
 python -B -m optiagent demo --policy runs/policy.json

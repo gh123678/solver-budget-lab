@@ -27,7 +27,7 @@ class Stream:
 
 def observe(task, depth=DEPTH):
     """Pay for an offline rollout. A feature row always precedes its own trial."""
-    state = State(task, None)
+    state = State(task, None, use_counts=True)
     judge = Judge()
     xs, ys = [], []
     kind = family(task.case)

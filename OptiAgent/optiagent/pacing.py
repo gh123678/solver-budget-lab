@@ -41,7 +41,7 @@ def repair_ns(case, op):
         return 140_000 + 15100 * n
     if op == "equal_load":
         return 100_000 + 18_000 * n
-    if op in ("rebalance", "subset_fit"):
+    if op in ("rebalance", "subset_fit", "bounded_fit"):
         return 250_000 + 950 * n * min(case.machines, n)
     return 95_000 + 4600 * n
 
@@ -54,13 +54,19 @@ class Pace:
     or slower processor. We never measure a trial before assigning it.
     """
 
-    def __init__(self, states):
+    def __init__(self, states, limit_ns=None):
         self.fast = self.full = self.polish = 0
         for s in states:
             low, high, spare = hints(s.case)
             self.fast += low
             self.full += high
             self.polish += spare
+        # Protect first-pass coverage and a modest allowance for later
+        # repairs. In a rushed batch even its last task may otherwise spend
+        # the remaining time on an extra proof instead of an earlier repair.
+        self.counts = limit_ns is None or limit_ns >= self.full + self.polish + 225_000 * len(
+            states
+        )
         self.multiple = len(states) > 1
         self.scale = 1.0
         self.samples = self.hint = self.blocked = 0
@@ -105,6 +111,14 @@ class Pace:
             # Use a bounded exchange when the simplest schedule leaves room.
             if case.machines >= 6:
                 quick = quick or free < self.full + high + self.polish
+            # The count proof and the extra exchanges are optional. Make
+            # the choice before the first trial and hold it fixed for the
+            # rest of this schedule, including offline replay of its recipe.
+            extra = 85_000 + 1050 * len(case.jobs)
+            if quick or not self.counts or free < self.full + high + self.polish + extra:
+                s.use_counts = False
+            elif s.use_counts:
+                high += extra
             medium = 55_000 + 1920 * len(case.jobs)
             if quick and free > self.fast + medium + min(225_000, self.polish):
                 self.hint = medium

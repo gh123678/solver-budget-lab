@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from math import sqrt
 
-from . import structured
+from . import scheduling, structured
 from .domain import Solution, Task, bound, family, library, quality
 from .model import Forecast
 
@@ -55,6 +55,7 @@ class State:
     branch_complete: bool = False
     quick_route: str | None = None
     count_complete: bool = False
+    use_counts: bool = False
 
     @property
     def complete(self):
@@ -70,6 +71,8 @@ class State:
 
     @cached_property
     def full_limit(self):
+        if self.use_counts and isinstance(self.case, scheduling.Instance):
+            return self.case.count_bound
         return bound(self.case)
 
     @property

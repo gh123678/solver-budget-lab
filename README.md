@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md) · [Experiment design](docs/experiment.md) · [Transfer protocol](docs/protocol.md) · [Test data](results/)
 
-**[OptiAgent v0.10.0](OptiAgent/)** runs a mixed batch of scheduling, knapsack and traveling salesman problems. A local model learns which task is likely to benefit from another attempt. The learning loop compares alternatives on new batches and keeps each checkpoint for replay. Large routes use local cost patterns to choose and reconnect edges. Timed search reserves a first attempt for each task and adjusts later repairs using measured runtimes. A saved model can seed another training run. To watch it solve nine examples offline, run `cd OptiAgent` and then `python -B -m optiagent demo --trace`. Run the original experiments below from the repository root.
+**[OptiAgent v0.11.0](OptiAgent/)** runs a mixed batch of scheduling, knapsack and traveling salesman problems. A local model learns which task is likely to benefit from another attempt. The learning loop compares alternatives on new batches and keeps each checkpoint for replay. Large routes use local cost patterns to choose and reconnect edges. The scheduler counts how many long jobs must share a machine. A matching schedule proves optimality and frees the remaining attempts for other tasks. To watch it solve nine examples offline, run `cd OptiAgent` and then `python -B -m optiagent demo --trace`. Run the original experiments below from the repository root.
 
 **Ten scheduling tasks, fifteen attempts. Which task should get the next algorithm?**
 

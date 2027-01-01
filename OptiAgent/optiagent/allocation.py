@@ -73,6 +73,8 @@ def next_action(s: State) -> Proposal | None:
             if op not in s.attempted_edits:
                 return Proposal("refiner", op, True, 0.0, s.stale + 1)
     for name in STATIC[k]:
+        if name == "subset_fit" and s.use_counts:
+            name = "bounded_fit"
         if name not in s.tried:
             return Proposal("fixed", name, False, 0.0)
     return None

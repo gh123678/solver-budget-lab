@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .allocation import ALLOCATORS, digest, read_allocator
-from .domain import batch, bound, family, parse_batch
+from .domain import batch, family, parse_batch
 from .evaluate import benchmark
 from .export import render
 from .model import read_model, train
@@ -176,7 +176,7 @@ def execute(opt):
             steps = [s.program.base] + [f"{e}@{k}" for e, k in s.program.edits]
             sign = "max" if family(s.case) == "knapsack" else "min"
             print(
-                f"{s.task.name:15} {sign} {s.best:>6}  bound {bound(s.case):>6}   "
+                f"{s.task.name:15} {sign} {s.best:>6}  bound {s.full_limit:>6}   "
                 + " -> ".join(steps)
             )
             if opt.cmd == "solve":

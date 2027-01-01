@@ -9,7 +9,7 @@ from time import perf_counter_ns
 
 from . import allocation, knapsack, pacing, packing, structured, tour
 from .agents import STATIC, Council, Proposal, State
-from .domain import Task, better, bound, family, library, measure, signature
+from .domain import Task, better, family, library, measure, signature
 from .model import predict
 
 MODES = ("baseline", "A", "B", "C", "D")
@@ -67,11 +67,11 @@ class Run:
                     "name": s.task.name,
                     "family": family(s.case),
                     "input_id": signature(s.case),
-                    "bound": bound(s.case),
+                    "bound": s.full_limit,
                     "objective": s.best,
                     "solution": s.solution,
                     "program": asdict(s.program) if s.program else None,
-                    "reached_bound": s.best == bound(s.case),
+                    "reached_bound": s.best == s.full_limit,
                     "exchange_complete": s.exchange_complete,
                     "branch_complete": s.branch_complete,
                     "count_complete": s.count_complete,
@@ -297,7 +297,7 @@ def run(
         allocator = allocation.default_allocator()
     started = clock()
     deadline = None if time_ms is None else started + int(time_ms * 1_000_000)
-    states = [State(task, None) for task in tasks]
+    states = [State(task, None, use_counts=ranked) for task in tasks]
     council = Council()
     judge = Judge()
     trace = []
@@ -310,7 +310,11 @@ def run(
     adaptive = mode in ("B", "C", "D") or ranked
     repairs = mode in ("C", "D")
     exhausted = False
-    pace = pacing.Pace(states[:budget]) if ranked and deadline is not None else None
+    pace = (
+        pacing.Pace(states[:budget], deadline - started)
+        if ranked and deadline is not None
+        else None
+    )
     coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
     for _ in range(budget):
         if deadline is not None and clock() >= deadline:

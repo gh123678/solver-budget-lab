@@ -164,12 +164,15 @@ def _fill_machine(p: Answer, pending: list[int], target: int) -> set[int]:
     return selected
 
 
-def _subset_fit(case: scheduling.Instance, current: Answer, step: int = 0) -> Answer:
+def _subset_fit(
+    case: scheduling.Instance, current: Answer, step: int = 0, *, start: int | None = None
+) -> Answer:
     """Probe target loads or alternate anchors, retaining only reductions in the peak."""
     p = case.jobs
     m = case.machines
-    lo = case.lower_bound
+    lo = case.lower_bound if start is None else start
     peak = max(_loads(case, current))
+    total = sum(p) if start is not None else 0
     order = sorted(range(len(p)), key=lambda i: -p[i])
     for attempt in range(min(5, len(p) - 1) if step else 4):
         if peak <= lo:
@@ -185,14 +188,31 @@ def _subset_fit(case: scheduling.Instance, current: Answer, step: int = 0) -> An
             target = lo if attempt == 0 else (lo + peak - 1) // 2
             pending = order
         result = [m - 1] * len(p)
+        left = total
         for k in range(m - 1):
             if len(pending) <= m - k:
                 for dst, i in enumerate(pending, k):
                     result[i] = dst
                 break
-            chosen = _fill_machine(p, pending, target)
+            goal = target
+            if start is not None:
+                # Earlier fills can leave more work than the original
+                # target allows. Raise the goal for this prefix only.
+                bins = m - k
+                if left > (peak - 1) * bins:
+                    break
+                goal = max(target, (left + bins - 1) // bins)
+                if p[pending[0]] + p[pending[-1]] > goal:
+                    i = pending[0]
+                    result[i] = k
+                    left -= p[i]
+                    pending = pending[1:]
+                    continue
+            chosen = _fill_machine(p, pending, goal)
             for i in chosen:
                 result[i] = k
+                if start is not None:
+                    left -= p[i]
             pending = [i for i in pending if i not in chosen]
         proposal = tuple(result)
         cost = max(_loads(case, proposal))
@@ -290,6 +310,18 @@ def _refill(case: scheduling.Instance, incumbent: Answer) -> Answer:
     return incumbent
 
 
+def _bounded_fit(case: scheduling.Instance) -> Answer:
+    """Probe a tighter interval, stopping when the prefix bound is attained."""
+    limit = case.count_bound
+    seed = scheduling.balanced_start(case)
+    if max(_loads(case, seed)) <= limit:
+        return seed
+    answer = _subset_fit(case, seed, start=limit)
+    if max(_loads(case, answer)) <= limit:
+        return answer
+    return _refill(case, answer)
+
+
 def _schedule(case: scheduling.Instance, method: str) -> Answer:
     p, m = case.jobs, case.machines
     if m >= len(p):
@@ -365,7 +397,9 @@ def _pack(case: knapsack.Bag, method: str) -> Answer:
 
 
 def construct(case: Case, method: str, *, stats: knapsack.BranchStats | None = None) -> Answer:
-    # This timed start is replayable without changing the learned method list.
+    # Extra starts for ranked search do not change the legacy method list.
+    if method == "bounded_fit" and isinstance(case, scheduling.Instance):
+        return _bounded_fit(case)
     if method == "quick_balance" and isinstance(case, scheduling.Instance):
         return scheduling.quick_balance(case)
     if method not in methods(case):

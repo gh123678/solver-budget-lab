@@ -104,6 +104,13 @@ class Pace:
             elif len(case.distances) > 18:
                 # Every edge in this domain has positive integer length.
                 s.quick_route = "unit_edges" if self.multiple else "outgoing"
+                scans = 20_000 + 1_500 * len(case.distances)
+                if free >= self.fast + low + scans + min(200_000, self.polish):
+                    op = "quick_path"
+                    low += scans
+                elif free >= self.fast + low + scans * 0.5:
+                    op = "quick_turn"
+                    low += scans // 2
         elif isinstance(case, knapsack.Bag):
             op = "density"
         else:
@@ -142,7 +149,11 @@ class Pace:
             s.quick_route = None
             if s.best == s.full_limit:
                 return None
-        if len(s.history) == 1 and s.program and s.program.base == "nearest":
+        if (
+            len(s.history) == 1
+            and s.program
+            and s.program.base in ("nearest", "quick_path", "quick_turn")
+        ):
             proposal = Proposal("refiner", "two_opt", True, 0.0)
         else:
             proposal = allocation.next_action(s)
@@ -154,12 +165,14 @@ class Pace:
             n = len(s.case.distances)
             self.polish = max(0, self.polish - hints(s.case)[2])
             available -= min(self.polish, max(0, available * 0.52))
-            moves = int((available - 35_000) // (5700 + n * 720))
-            if moves >= 13:
+            pivots = int((available - 59_000) // (27_000 + n * 325))
+            if pivots >= 4 and tour.irregular(s.case, s.solution):
+                return Proposal("refiner", "pivot_polish", True, 0.0, min(8, pivots))
+            if available >= 110_000 + n * 8700:
                 return proposal
+            moves = int((available - 42_000) // (3000 + n * 182))
             if moves >= 1:
-                # The chosen move count becomes part of the saved program.
-                return Proposal("refiner", "short_polish", True, 0.0, min(moves, 8))
+                return Proposal("refiner", "edge_polish", True, 0.0, min(moves, 8))
         elif available >= repair_ns(s.case, proposal.operation):
             return proposal
         self.blocked += 1

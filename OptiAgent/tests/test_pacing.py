@@ -129,16 +129,16 @@ class PacingTests(TestCase):
         self.assertEqual(run.record()["timing"]["deferred"], 1)
         self.assertEqual(run.timing()["overrun_ns"], 0)
 
-    def test_short_polish_count_saved_and_late_answer_not_committed(self):
+    def test_pivot_count_saved_and_late_answer_not_committed(self):
         task = domain.Task("route", graph(66))
         run = search.run(
             (task,), None, mode="learned", budget=2, time_ms=0.3, clock=count(0, 1000).__next__
         ).checked()
-        self.assertEqual([r["operation"] for r in run.trace], ["nearest", "short_polish"])
+        self.assertEqual([r["operation"] for r in run.trace], ["nearest", "pivot_polish"])
         e = run.trace[1]
         self.assertTrue(1 <= e["step"] <= 8)
         self.assertEqual(e["verdict"], "accepted")
-        self.assertIn("short_polish", export.render(run))
+        self.assertIn("pivot_polish", export.render(run))
         st = run.states[0]
         before = st.solution, st.best, st.program
         result = search.Judge().trial(

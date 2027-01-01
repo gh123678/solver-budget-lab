@@ -393,7 +393,27 @@ def _start_path(case: Tour, progress: Progress | None) -> Route:
     return _polish(case.distances, route, move_limit=9 - links - used, progress=progress)
 
 
+def _nearest(d) -> Route:
+    """Pick the first minimum in the live city order, preserving ties."""
+    remaining = list(range(1, len(d)))
+    route = [0]
+    # On long rows itemgetter avoids a key callback per distance.
+    while len(remaining) > 24:
+        costs = itemgetter(*remaining)(d[route[-1]])
+        route.append(remaining.pop(costs.index(min(costs))))
+    while remaining:
+        city = min(remaining, key=d[route[-1]].__getitem__)
+        route.append(city)
+        remaining.remove(city)
+    return tuple(route)
+
+
 def construct(case: Tour, method: str, *, progress: Progress | None = None) -> Route:
+    if method in ("nearest", "quick_path", "quick_turn"):
+        route = _nearest(case.distances)
+        if method == "nearest":
+            return route
+        return _edge_polish(case.distances, route, 8 if method == "quick_path" else 3)
     if method == "priced_path":
         return _start_path(case, progress)
     if method not in methods(case):
@@ -411,33 +431,71 @@ def construct(case: Tour, method: str, *, progress: Progress | None = None) -> R
         return _cheapest_insert(d)
     remaining = list(range(1, len(d)))
     route = [0]
-    if method == "nearest":
-        # Pick the first minimum in the live city order, preserving the tie
-        # rule. On long rows itemgetter avoids a key callback per distance.
-        while len(remaining) > 24:
-            costs = itemgetter(*remaining)(d[route[-1]])
-            route.append(remaining.pop(costs.index(min(costs))))
-    if method == "farthest_insert":
-        nearest = list(d[0])
+    nearest = list(d[0])
     while remaining:
-        if method == "nearest":
-            city = min(remaining, key=d[route[-1]].__getitem__)
-            route.append(city)
-        else:
-            city = max(remaining, key=nearest.__getitem__)
-            distances = d[city]
-            for v in remaining:
-                if distances[v] < nearest[v]:
-                    nearest[v] = distances[v]
-            best = None
-            for k, u in enumerate(route):
-                w = route[k + 1] if k + 1 < len(route) else 0
-                cost = distances[u] + distances[w] - d[u][w]
-                if best is None or cost < best:
-                    gap, best = k, cost
-            route.insert(gap + 1, city)
+        city = max(remaining, key=nearest.__getitem__)
+        distances = d[city]
+        for v in remaining:
+            if distances[v] < nearest[v]:
+                nearest[v] = distances[v]
+        best = None
+        for k, u in enumerate(route):
+            w = route[k + 1] if k + 1 < len(route) else 0
+            cost = distances[u] + distances[w] - d[u][w]
+            if best is None or cost < best:
+                gap, best = k, cost
+        route.insert(gap + 1, city)
         remaining.remove(city)
     return tuple(route)
+
+
+def irregular(case: Tour, route: Route) -> bool:
+    """Use incumbent triangles only. No index or alternate tour is constructed."""
+    d = case.distances
+    threshold = len(route) // 8
+    for j, v in enumerate(route):
+        a, b = route[j - 2], route[j - 1]
+        if 20 * d[a][v] > 21 * (d[a][b] + d[b][v]):
+            threshold -= 1
+            if threshold < 0:
+                return True
+    return False
+
+
+def _edge_polish(d, route: Route, steps: int) -> Route:
+    """Try one long edge per scan on a rushed route, no neighbor index."""
+    path = [*route, 0]
+    costs = [d[v][path[i + 1]] for i, v in enumerate(route)]
+    live = costs.copy()
+    changed = False
+    for _ in range(steps):
+        old = max(live)
+        if not old:
+            break
+        i = live.index(old)
+        left, right = d[path[i]], d[path[i + 1]]
+        best = 0
+        for j, value in enumerate(costs):
+            if j == i:
+                continue
+            gain = old + value - left[path[j]] - right[path[j + 1]]
+            if gain > best:
+                best, partner = gain, j
+        if not best:
+            # Skip this physical edge for the remainder of this operation.
+            # Its actual cost is still needed when it is the other cut.
+            live[i] = 0
+            continue
+        lo, hi = (i, partner) if i < partner else (partner, i)
+        path[lo + 1 : hi + 1] = path[lo + 1 : hi + 1][::-1]
+        # A symmetric reversal only changes two boundary costs. Interior
+        # edges keep their costs and eligibility in the opposite order.
+        costs[lo + 1 : hi] = costs[lo + 1 : hi][::-1]
+        live[lo + 1 : hi] = live[lo + 1 : hi][::-1]
+        live[lo] = costs[lo] = d[path[lo]][path[lo + 1]]
+        live[hi] = costs[hi] = d[path[hi]][path[hi + 1]]
+        changed = True
+    return tuple(path[:-1]) if changed else route
 
 
 def _check_step(step: int) -> None:
@@ -651,40 +709,51 @@ def _bridge(d, route: Route, step: int) -> Route:
     return _anchor(ring[:j] + (x,) + ring[j:k] + (y,) + ring[k:])
 
 
-def _three_link_repair(case: Tour, route: Route, step: int, *, width: int = 6) -> Route:
-    """Try three-link exchanges near six high-cost edges and their neighbors.
+def _three_link_repair(
+    case: Tour, route: Route, step: int, *, width: int = 6, quick: bool = False
+) -> Route:
+    """Try three-link exchanges around six costly edges, or one in quick mode.
 
     Orient the first cut x-a at i. New destinations for x and a fix the
     other two cuts up to orientation. Cost deltas touch only three edges.
     Indices in the doubled path allow cuts on either side of the depot.
     """
-    d, near, dist = case.distances, case._near, case._neighbors
+    d = case.distances
     n = len(route)
     path = route + route
-    pos = [0] * n
-    for i, x in enumerate(route):
-        pos[x] = i
     costs = [d[x][path[i + 1]] for i, x in enumerate(route)]
-    excess = [2 * costs[i] - dist[x][1] - dist[path[i + 1]][1] for i, x in enumerate(route)]
     edges = costs + costs
-    ranked = sorted(range(n), key=excess.__getitem__, reverse=True)
-    start = 5 * (step - 1) % (n - 1)
-    others = ranked[1:]
-    pivots = ranked[:1] + (others[start:] + others[:start])[:5]
+    if quick:
+        # A rushed pass visits a single cut. Obtain just the two lists
+        # required for its endpoints, leaving the all-city index untouched.
+        idx = sorted(range(n), key=costs.__getitem__, reverse=True)[(step - 1) % n]
+        pivots = (idx,)
+    else:
+        near, dist = case._near, case._neighbors
+        pos = [0] * n
+        for i, x in enumerate(route):
+            pos[x] = i
+        excess = [2 * costs[i] - dist[x][1] - dist[path[i + 1]][1] for i, x in enumerate(route)]
+        ranked = sorted(range(n), key=excess.__getitem__, reverse=True)
+        start = 5 * (step - 1) % (n - 1)
+        others = ranked[1:]
+        pivots = ranked[:1] + (others[start:] + others[:start])[:5]
     gain = 0
     for i in pivots:
         x, a = path[i], path[i + 1]
+        if quick:
+            window = range(i + 2, i + n)
+            left = sorted(window, key=lambda z: d[x][path[z]])[:width]
+            ends = sorted(window, key=lambda z: d[a][path[z]])[:width]
+        else:
+            left = [(pos[u] - i) % n + i for u in near[x][:width] if u != a]
+            ends = [(pos[v] - i) % n + i for v in near[a][:width] if v != x]
         right = []
-        for v in near[a][:width]:
-            if v != x:
-                q = (pos[v] - i) % n + i
-                dv = d[a][v]
-                right.append((q, dv, max(edges[q - 1], edges[q]) - dv))
-        for u in near[x][:width]:
-            if u == a:
-                continue
-            p = (pos[u] - i) % n + i
-            credit = edges[i] - d[x][u]
+        for q in ends:
+            dv = d[a][path[q]]
+            right.append((q, dv, max(edges[q - 1], edges[q]) - dv))
+        for p in left:
+            credit = edges[i] - d[x][path[p]]
             # The two remaining cuts contribute at most the larger
             # incident cost at p plus the larger one at q, even if p == q.
             # Ignore the nonnegative final link when bounding the gain.
@@ -779,6 +848,20 @@ def improve(
     _check_step(step)
     length(case, incumbent)
     d = case.distances
+    if edit == "pivot_polish":
+        if step > 8:
+            raise ValueError("Invalid number of pivot scans")
+        route = incumbent
+        target = 1
+        for _ in range(step):
+            changed = _three_link_repair(case, route, target, quick=True)
+            target = target + 1 if changed is route else 1
+            route = changed
+        return route
+    if edit == "edge_polish":
+        if step > 8:
+            raise ValueError("Invalid number of edge scans")
+        return _edge_polish(d, incumbent, step)
     if edit == "short_polish":
         if step > 8:
             raise ValueError("Invalid number of short route reversals")

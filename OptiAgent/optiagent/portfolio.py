@@ -575,35 +575,82 @@ def _repack(case: knapsack.Bag, current: Answer, edit: str, step: int) -> Answer
                 best = total
                 answer = tuple(i for i in current if i != drop) + tuple(taken)
         return answer
-    # For each removal, find the highest-profit affordable insertion by a
-    # prefix maximum on the weight-sorted list of eligible item bundles.
-    options = [(items[i][0], items[i][1], (i,)) for i in missing]
-    if edit == "pair_in":
-        options.extend(
-            (items[i][0] + items[j][0], items[i][1] + items[j][1], (i, j))
-            for i, j in combinations(missing, 2)
-        )
-    options.sort()
-    weights = []
-    gains = []
-    for w, v, bundle in options:
-        if not gains or v > gains[-1][0]:
-            weights.append(w)
-            gains.append((v, bundle))
-    removal = [()] + [(i,) for i in current]
-    if edit == "pair_out":
-        removal.extend(combinations(current, 2))
-    start = best
-    for dropped in removal:
-        k = bisect_right(weights, room + sum(items[i][0] for i in dropped)) - 1
-        if k < 0:
+    return _exchange_pair(items, current, missing, room, edit == "pair_in")
+
+
+def _best_pair(order, costs, prefix, capacity, index):
+    """Best singleton or pair, with ties by weight then density-ordered item IDs."""
+    best, weight, item, _ = prefix[index]
+    bundle = (item,)
+    for hi in range(1, index + 1):
+        w, v, i, pos = order[hi]
+        room = capacity - w
+        if room < costs[0]:
+            break
+        # Take i as the higher position in the weight sort. Only a lighter
+        # (or earlier equal-weight) item may be its partner. The prefix lookup
+        # therefore cannot reuse the same item.
+        idx = bisect_right(costs, room, 0, hi) - 1
+        other, extra, j, rank = prefix[idx]
+        total = v + other
+        if total < best or (total == best and w + extra > weight):
             continue
-        gain, add = gains[k]
-        total = start + gain - sum(items[i][1] for i in dropped)
-        if total > best:
-            best = total
-            answer = tuple(i for i in current if i not in dropped) + add
-    return answer
+        pair = (i, j) if pos < rank else (j, i)
+        if total > best or (w + extra, pair) < (weight, bundle):
+            best, weight, bundle = total, w + extra, pair
+    return best, bundle
+
+
+def _exchange_pair(items, current, missing, room, insert):
+    """Search one-for-two or two-for-one without sorting a quadratic list of pairs."""
+    # Store a best affordable singleton at every weight. For equal values,
+    # prefer less weight then the smaller item ID. Equal items have the
+    # same density and appear in ID order, so these ties also work in pairs.
+    order = sorted((items[i][0], items[i][1], i, k) for k, i in enumerate(missing))
+    prefix = []
+    weights = []
+    for w, v, i, k in order:
+        if not prefix or v > prefix[-1][0]:
+            prefix.append((v, w, i, k))
+        else:
+            prefix.append(prefix[-1])
+        weights.append(w)
+    best = 0
+    maximum = prefix[-1][0]
+    for drop in (None, *current):
+        w, v = (0, 0) if drop is None else items[drop]
+        free = room + w
+        idx = bisect_right(weights, free) - 1
+        if idx < 0:
+            continue
+        top, _, j, _ = prefix[idx]
+        if (2 * top if insert else top) <= best + v:
+            continue
+        if insert:
+            total, choice = _best_pair(order, weights, prefix, free, idx)
+        else:
+            total, choice = top, (j,)
+        if total - v > best:
+            best = total - v
+            remove = () if drop is None else (drop,)
+            add = choice
+    if not insert:
+        # Preserve the incumbent order for ties. No pair losing at least
+        # maximum-best can improve the strict incumbent.
+        eligible = [(*items[i], i) for i in current if items[i][1] < maximum - best]
+        for row, (w1, p1, i) in enumerate(eligible):
+            for w2, p2, j in eligible[row + 1 :]:
+                loss = p1 + p2
+                if loss >= maximum - best:
+                    continue
+                idx = bisect_right(weights, room + w1 + w2) - 1
+                if idx >= 0 and prefix[idx][0] - loss > best:
+                    top, _, item, _ = prefix[idx]
+                    best = top - loss
+                    remove, add = (i, j), (item,)
+    if not best:
+        return current
+    return tuple(i for i in current if i not in remove) + add
 
 
 def improve(case: Case, incumbent: Answer, edit: str, step: int, *, effort=None) -> Answer:

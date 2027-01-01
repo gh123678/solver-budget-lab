@@ -39,6 +39,13 @@ def next_action(s: State) -> Proposal | None:
         return None
     k = family(s.case)
     if s.program is not None:
+        if (
+            k == "tour"
+            and len(s.solution) <= 18
+            and "pair_move" in s.attempted_edits
+            and "farthest_insert" not in s.tried
+        ):
+            return Proposal("restart", "farthest_insert", False, 0.0)
         for op in EDITS[k]:
             if op not in s.attempted_edits:
                 return Proposal("refiner", op, True, 0.0, s.stale + 1)

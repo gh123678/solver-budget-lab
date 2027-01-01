@@ -33,7 +33,11 @@ class Run:
                 raise ValueError("Partial incumbent")
             if s.program is not None:
                 replay = s.program.replay(s.case)
-                if replay != s.solution or measure(s.case, replay) != s.best:
+                if (
+                    replay != s.solution
+                    or measure(s.case, replay) != s.best
+                    or better(s.case, s.best, s.full_limit)
+                ):
                     raise ValueError(f"Program replay mismatch for {s.task.name}")
         return self
 
@@ -151,7 +155,11 @@ def _first_pass_ns(case, fast=False):
     the bounded packing and scheduling probes grow mostly with input length.
     """
     if isinstance(case, tour.Tour):
-        return 35_000 + (90 if fast else 340) * len(case.distances) ** 2
+        n = len(case.distances)
+        if n > 18 and not fast:
+            # Full path construction indexes neighbors as well as sorting edges.
+            return 52_500 + 510 * n * n
+        return 35_000 + (90 if fast else 340) * n * n
     if isinstance(case, knapsack.Bag):
         return 20_000 + 550 * len(case.items) if fast else 70_000 + 2_000 * len(case.items)
     return 20_000 + 900 * len(case.jobs) if fast else 65_000 + 3_000 * len(case.jobs)
@@ -242,9 +250,20 @@ def run(
         while queue:
             _, _, _, index = heappop(queue)
             s = states[index]
+            if s.quick_route:
+                # Spend on the stronger bound only when this route gets another turn.
+                s.quick_route = False
+                if s.best == s.full_limit:
+                    continue
             if coverage is not None and s.estimate is None:
                 quick = coverage.propose(s, deadline - clock())
                 if quick is not None:
+                    s.quick_route = bool(
+                        ranked
+                        and quick.operation == "nearest"
+                        and isinstance(s.case, tour.Tour)
+                        and len(s.case.distances) > 18
+                    )
                     options = [quick]
                     break
             if ranked:
@@ -302,6 +321,7 @@ def run(
                 "offered": [vars(o).copy() for o in options],
                 "edit": action.edit,
                 "step": action.step,
+                **({"bound_used": "outgoing"} if s.quick_route else {}),
                 **result,
             }
         )
@@ -328,6 +348,9 @@ def run(
             else:
                 rank = (1, -s.priority(repairs)) if adaptive else (depth, 0.0)
             heappush(queue, (*rank, depth, index))
+    if coverage is not None and ranked:
+        for state in states:
+            state.quick_route = False
     token_end = getattr(advisor, "tokens", 0)
     tokens = (
         (None if token_start is None or token_end is None else token_end - token_start)

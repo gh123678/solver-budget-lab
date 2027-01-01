@@ -52,6 +52,7 @@ class State:
     stale: int = 0
     exchange_complete: bool = False
     branch_complete: bool = False
+    quick_route: bool = False
 
     @property
     def complete(self):
@@ -62,8 +63,14 @@ class State:
         return self.task.case
 
     @cached_property
-    def limit(self):
+    def full_limit(self):
         return bound(self.case)
+
+    @property
+    def limit(self):
+        if self.quick_route:
+            return self.case.outgoing_bound
+        return self.full_limit
 
     @property
     def gap(self):

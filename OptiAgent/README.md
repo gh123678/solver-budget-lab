@@ -1,4 +1,4 @@
-# OptiAgent 0.4.0
+# OptiAgent 0.5.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -19,10 +19,18 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 
 `gap`、`recent`、`focus` 和 `learned` 使用相同的初始算法、局部修复顺序和验算器，适合比较分配策略。使用 `--mode D` 可切回原有的提案机制。提供 `--local-port` 或旧的 `--policy` 且未指定模式时自动选择 D。Python 接口 `search.run` 保留原默认值 D。
 
+### 路线构造与修复
+
+19 个城市起，初始算法会观察每个城市与最近两个邻居构成的三角形。如果超过八分之一的城市满足“两个邻居直连的成本比经过该城市高出 5% 以上”，就用各城市最近 5 条边的平均成本估计连接代价。其他情况用整行距离的均值。根据两端估价与实际边长的差额合并路径，避免提前闭环。构造阶段最多再调整 9 次。
+
+大图的 `pair_move` 在代价偏高的边附近尝试三条边的重连。每轮最多检查 6 个主要切口，每端取最近的 6 个候选点。一次调用最多接受 4 次局部调整，仍按一次修复计费。小图在修复停滞后可以换用最远点插入法重建一次，这次尝试也计入总预算。上述次数只限定搜索工作量，不能证明得到了全局最短路线。
+
+若要重放旧版导出的路线程序，请配合原版本运行。模型参数、修复方法和实验目录都与对应版本配套。当前模型由下方实验的第一轮选出，后续三轮均未通过替换条件。
+
 ### 本地继续训练
 
 ```bash
-python -B -m optiagent learn --workspace runs/learning-v4 --through 4 --size 96 --series 1
+python -B -m optiagent learn --workspace runs/learning-v5 --through 4 --size 96 --series 3
 ```
 
 以上命令复现本版的四轮候选筛选。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
@@ -35,7 +43,7 @@ python -B -m optiagent learn --workspace runs/learning-v4 --through 4 --size 96 
 每轮保留 `proposal.json`、`allocator.json` 和 `outcome.json`。运行结束时显示的路径指向选中模型。有候选落选时，最后一轮文件可能与选中模型不同。下列命令演示如何指定一个快照试跑。训练不会修改程序自带的模型，也不会启用定时任务或推送文件。
 
 ```bash
-python -B -m optiagent demo --allocator runs/learning-v4/round-0001/allocator.json --trace
+python -B -m optiagent demo --allocator runs/learning-v5/round-0001/allocator.json --trace
 ```
 
 ### 限时运行
@@ -44,7 +52,7 @@ python -B -m optiagent demo --allocator runs/learning-v4/round-0001/allocator.js
 python -B -m optiagent solve examples/batch.json --budget 30 --time-ms 3 --trace
 ```
 
-D 和四种分配策略按剩余题数和输入规模估计首轮用时。时间紧时，日志中的 `coverage` 表示这次先跳过模型预测，用较快的方法给出可行解。若还有时间，会继续安排修复。这些操作都计入预算。估计基于开发机耗时，无法保证每道题都能在截止前完成，部分解的质量也可能降低。
+D 和四种分配策略按剩余题数和输入规模估计首轮用时。时间紧时，日志中的 `coverage` 表示这次先跳过模型预测，用较快的方法给出可行解。大图在分配策略的快速首轮用每座城市的最短出边之和作下界，日志标为 `bound_used=outgoing`。轮到再次修复或结束后复测时再计算完整下界，初次提交前仍会检查所有城市和返回起点的路程。若还有时间，会继续安排修复。这些操作都计入预算。估计基于开发机耗时，无法保证每道题都能在截止前完成，部分解的质量也可能降低。
 
 背包方法 `branch` 最多探索 64 个分支节点。每次调用算一次尝试，`branches` 记录实际展开的节点数。只有搜索已排除所有更优解、候选通过检查且及时返回，才会标记 `branch_complete` 并停止给这道题分配次数。
 
@@ -80,8 +88,8 @@ python -B my_solver.py examples/batch.json
 
 ```bash
 python -B -m optiagent bench --split dev --batches 10 --budget 15
-python -B -m optiagent bench --split test --offset 61000 --batches 200 --budget 15 --out runs/test.json
-python -B -m optiagent bench --split shift --offset 61000 --batches 200 --budget 15 --out runs/shift.json
+python -B -m optiagent bench --split test --offset 234000 --batches 240 --budget 15 --out runs/test.json
+python -B -m optiagent bench --split shift --offset 234000 --batches 240 --budget 15 --out runs/shift.json
 python -B -m optiagent bench --split test --offset 800 --batches 100 --budget 150 --time-ms 3
 python -B -m optiagent train --count 1024 --out runs/policy.json
 python -B -m optiagent demo --policy runs/policy.json

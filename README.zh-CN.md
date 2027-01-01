@@ -2,6 +2,8 @@
 
 [English](README.md) · [原实验](docs/experiment.md) · [迁移检验方案](docs/protocol.md) · [实验数据](results/)
 
+**[OptiAgent v0.2.0](OptiAgent/)** 可以在同一批任务中处理排程、背包和旅行商问题。它会选择初始算法、分配剩余尝试次数，并逐次验证改动。进入 `OptiAgent` 目录，运行 `python -B -m optiagent demo --trace` 即可离线查看九道题的求解过程。Windows 用户也可以双击该目录里的 `Run-OptiAgent.cmd`。下方原实验仍在仓库根目录运行。
+
 **手上有 10 道任务、15 次尝试机会，下一次应该给谁？**
 
 这个仓库研究优化 Agent 如何分配有限的尝试次数和运行时间。系统先选任务，再运行候选算法，逐项检查解的可行性。只有通过检查且开发集得分更高的方法才能替换当前最佳方案。排程和 0/1 背包分别用独立样例评测。

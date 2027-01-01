@@ -1,0 +1,501 @@
+"""Deterministic construction rules and bounded, feedback-driven solution edits."""
+
+from bisect import bisect_right
+from heapq import heappop, heappush
+from itertools import combinations
+
+from . import knapsack, scheduling
+
+Case = scheduling.Instance | knapsack.Bag
+Answer = tuple[int, ...]
+
+_SCHEDULE = ("longest", "best_fit", "slack", "difference", "dynamic_target", "subset_fit")
+_PACK = ("density", "value", "adjusted", "value_seed", "scarcity")
+
+_JOB_FIELDS = (
+    "size",
+    "machines",
+    "parallelism",
+    "partial_batch",
+    "bound_utilization",
+    "largest_to_bound",
+    "smallest_to_largest",
+    "mean_to_largest",
+    "large_share",
+    "small_share",
+    "distinct_share",
+    "ascending_share",
+)
+_BAG_FIELDS = (
+    "size",
+    "capacity_share",
+    "largest_to_capacity",
+    "smallest_to_largest",
+    "mean_weight_to_largest",
+    "mean_value_to_largest",
+    "large_share",
+    "density_spread",
+    "weight_value_alignment",
+    "distinct_weight_share",
+    "distinct_density_share",
+    "ascending_density_share",
+)
+
+
+def feature_names(case: Case) -> tuple[str, ...]:
+    if isinstance(case, scheduling.Instance):
+        return _JOB_FIELDS
+    if isinstance(case, knapsack.Bag):
+        return _BAG_FIELDS
+    raise TypeError("expected a scheduling.Instance or knapsack.Bag")
+
+
+def _rising(values: Answer) -> float:
+    return sum(a < b for a, b in zip(values, values[1:], strict=False)) / max(
+        1, len(values) - 1
+    )
+
+
+def features(case: Case) -> tuple[float, ...]:
+    """Use only input statistics. All ratios stay in [0, 1] for integer inputs."""
+    if isinstance(case, scheduling.Instance):
+        p, m = case.jobs, case.machines
+        n, high, bound = len(p), max(p), case.lower_bound
+        return (
+            n / (n + 20),
+            m / (m + 4),
+            m / (n + m),
+            (n % m) / m,
+            sum(p) / (m * bound),
+            high / bound,
+            min(p) / high,
+            sum(p) / (n * high),
+            sum(2 * t > bound for t in p) / n,
+            sum(5 * t <= bound for t in p) / n,
+            len(set(p)) / n,
+            _rising(p),
+        )
+    if not isinstance(case, knapsack.Bag):
+        raise TypeError("expected a scheduling.Instance or knapsack.Bag")
+    weights, profits = zip(*case.items, strict=True)
+    n = len(weights)
+    cap = case.capacity
+    # Integer density keys retain exact ties (see knapsack.by_density).
+    square = max(weights) ** 2
+    density = tuple(v * square // w for w, v in case.items)
+    # Map the signed correlation to [0,1]. Constant weights or values are neutral.
+    a = n * sum(w * w for w in weights) - sum(weights) ** 2
+    b = n * sum(v * v for v in profits) - sum(profits) ** 2
+    c = n * sum(v * w for w, v in case.items) - sum(weights) * sum(profits)
+    alignment = 0.5 if a * b == 0 else 0.5 + (0.5 if c > 0 else -0.5) * (c * c / (a * b)) ** 0.5
+    return (
+        n / (n + 20),
+        min(cap, sum(weights)) / sum(weights),
+        max(weights) / cap,
+        min(weights) / max(weights),
+        sum(weights) / (n * max(weights)),
+        sum(profits) / (n * max(profits)),
+        sum(2 * w > cap for w in weights) / n,
+        (max(density) - min(density)) / max(density),
+        alignment,
+        len(set(weights)) / n,
+        len(set(density)) / n,
+        _rising(density),
+    )
+
+
+def methods(case: Case) -> tuple[str, ...]:
+    if isinstance(case, scheduling.Instance):
+        return _SCHEDULE
+    if isinstance(case, knapsack.Bag):
+        return _PACK
+    raise TypeError("expected a scheduling.Instance or knapsack.Bag")
+
+
+def _difference(case: scheduling.Instance) -> Answer:
+    """Multiway differencing pairs the heaviest bin of one group with the lightest of another."""
+    m = case.machines
+    queue = []
+
+    def push(parts):
+        parts.sort()
+        heappush(queue, (parts[0][0] - parts[-1][0], parts))
+
+    for i, t in enumerate(case.jobs):
+        push([(0, ())] * (m - 1) + [(t, (i,))])
+    while len(queue) > 1:
+        left = heappop(queue)[1]
+        right = heappop(queue)[1]
+        push([(a + b, x + y) for (a, x), (b, y) in zip(left, reversed(right), strict=True)])
+    assignment = [0] * len(case.jobs)
+    for k, (_, indices) in enumerate(queue[0][1]):
+        for i in indices:
+            assignment[i] = k
+    return tuple(assignment)
+
+
+def _fill_machine(p: Answer, pending: list[int], target: int) -> set[int]:
+    """Anchor the first job and fill its slack with a bounded bitset."""
+    selected = {pending[0]}
+    room = target - p[pending[0]]
+    if room <= 0:
+        return selected
+    # Round job sizes up. Even for billion-unit times, occupancy fits in 8193 bits.
+    unit = (room + 8191) // 8192
+    cap = room // unit
+    mask = (1 << (cap + 1)) - 1
+    reachable = 1
+    history = []
+    for i in pending[1:]:
+        demand = (p[i] + unit - 1) // unit
+        if demand > cap:
+            continue
+        more = (reachable << demand) & mask
+        if more & ~reachable:
+            history.append((reachable, demand, i))
+            reachable |= more
+            if reachable.bit_length() == cap + 1:
+                break
+    left = reachable.bit_length() - 1
+    for previous, demand, i in reversed(history):
+        if not previous >> left & 1:
+            selected.add(i)
+            left -= demand
+    return selected
+
+
+def _subset_fit(case: scheduling.Instance, current: Answer, step: int = 0) -> Answer:
+    """Probe target loads or alternate anchors, retaining only reductions in the peak."""
+    p = case.jobs
+    m = case.machines
+    lo = case.lower_bound
+    peak = max(_loads(case, current))
+    order = sorted(range(len(p)), key=lambda i: -p[i])
+    for attempt in range(min(5, len(p) - 1) if step else 4):
+        if peak <= lo:
+            break
+        if step:
+            # Start from another anchor. This changes which combinations can
+            # fill the first machine without having to change the peak first.
+            pending = order.copy()
+            anchor = 1 + (step - 1 + attempt) % (len(p) - 1)
+            pending.insert(0, pending.pop(anchor))
+            target = peak - 1
+        else:
+            target = lo if attempt == 0 else (lo + peak - 1) // 2
+            pending = order
+        result = [m - 1] * len(p)
+        for k in range(m - 1):
+            if len(pending) <= m - k:
+                for dst, i in enumerate(pending, k):
+                    result[i] = dst
+                break
+            chosen = _fill_machine(p, pending, target)
+            for i in chosen:
+                result[i] = k
+            pending = [i for i in pending if i not in chosen]
+        proposal = tuple(result)
+        cost = max(_loads(case, proposal))
+        if cost < peak:
+            peak, current = cost, proposal
+        if not step and cost > target:
+            # A failed greedy fill guides the next probe only. It proves no bound.
+            lo = target + 1
+    return current
+
+
+def _schedule(case: scheduling.Instance, method: str) -> Answer:
+    p, m = case.jobs, case.machines
+    if m >= len(p):
+        return tuple(range(len(p)))
+    if method == "longest":
+        return scheduling.longest_first(case)
+    if method == "subset_fit":
+        return _subset_fit(case, scheduling.longest_first(case))
+    if method == "difference":
+        return _difference(case)
+    order = sorted(range(len(p)), key=lambda i: -p[i])
+    if method == "slack":
+        groups = [order[i : i + m] for i in range(0, len(p), m)]
+        groups.sort(key=lambda g: p[g[0]] - p[g[-1]], reverse=True)
+        return scheduling._list_schedule(case, [i for group in groups for i in group])
+    result = [0] * len(p)
+    if method == "best_fit":
+        target = case.lower_bound
+        load = [0] * m
+        for i in order:
+            free = (k for k in range(m) if load[k] + p[i] <= target)
+            k = max(free, key=load.__getitem__, default=None)
+            if k is None:
+                k = min(range(m), key=load.__getitem__)
+            load[k] += p[i]
+            result[i] = k
+    else:
+        # Recompute a soft fill target after closing each machine.
+        total = sum(p)
+        for k in range(m):
+            if not order:
+                break
+            target = (total + m - k - 1) // (m - k)
+            used = 0
+            remaining = []
+            for i in order:
+                if used == 0 or used + p[i] <= target:
+                    result[i] = k
+                    used += p[i]
+                else:
+                    remaining.append(i)
+            total -= used
+            order = remaining
+    return tuple(result)
+
+
+def _pack(case: knapsack.Bag, method: str) -> Answer:
+    if method == "density":
+        return knapsack.density(case)
+    items = case.items
+    n = len(items)
+    if method == "value":
+        order = sorted(range(n), key=lambda i: (-items[i][1], items[i][0]))
+    elif method == "value_seed":
+        seed = max(range(n), key=lambda i: items[i][1])
+        return knapsack._fill(case, knapsack.by_density(case), seed)[1]
+    elif method == "adjusted":
+        # Add the same notional overhead to all weights before ranking.
+        order = knapsack._density_order([(n * w + case.capacity, v) for w, v in items])
+    else:
+        # Discount the density of the first blocked item by half, interpolating
+        # between profit ranking and full fractional opportunity cost.
+        order = knapsack.by_density(case)
+        room = case.capacity
+        for i in order:
+            w, v = items[i]
+            if w > room:
+                net = [2 * p * w - q * v for q, p in items]
+                order.sort(key=net.__getitem__, reverse=True)
+                break
+            room -= w
+    return knapsack._fill(case, order)[1]
+
+
+def construct(case: Case, method: str) -> Answer:
+    if method not in methods(case):
+        raise ValueError(f"unknown construction method {method!r}")
+    if isinstance(case, scheduling.Instance):
+        return _schedule(case, method)
+    return _pack(case, method)
+
+
+def _loads(case: scheduling.Instance, assignment: Answer) -> list[int]:
+    load = [0] * case.machines
+    for t, k in zip(case.jobs, assignment, strict=True):
+        load[k] += t
+    return load
+
+
+def edits(case: Case, incumbent: Answer, step: int) -> tuple[str, ...]:
+    """Prioritize repairs using load imbalance or the nearest blocked item."""
+    if type(step) is not int or step < 1:
+        raise ValueError("step must be a positive integer")
+    if isinstance(case, scheduling.Instance):
+        scheduling.makespan(case, incumbent)
+        load = _loads(case, incumbent)
+        peak = max(load)
+        gap = peak - min(load)
+        smallest = min(t for t, k in zip(case.jobs, incumbent, strict=True) if load[k] == peak)
+        order = ["move", "rebalance", "swap", "two_for_one", "redistribute"]
+        if smallest >= gap:
+            order = ["swap", "rebalance", "two_for_one", "redistribute", "move"]
+            if len(case.jobs) > 2 * case.machines and peak > case.lower_bound:
+                order[0], order[1] = order[1], order[0]
+    elif isinstance(case, knapsack.Bag):
+        knapsack.value(case, incumbent)
+        chosen = set(incumbent)
+        room = case.capacity - sum(case.items[i][0] for i in chosen)
+        missing = [w for j, (w, _) in enumerate(case.items) if j not in chosen]
+        lightest = min((case.items[i][0] for i in chosen), default=0)
+        order = ["refill", "pair_in", "pair_out", "force"]
+        if missing and min(missing) > room:
+            order = (
+                ["pair_out", "force", "pair_in", "refill"]
+                if min(missing) > room + lightest
+                else ["pair_in", "refill", "force", "pair_out"]
+            )
+        order.insert(0 if len(case.items) >= 6 else 1, "exchange")
+    else:
+        raise TypeError("expected a scheduling.Instance or knapsack.Bag")
+    # Rotate on retries, even when a rejected move leaves the incumbent unchanged.
+    k = (step - 1) % len(order)
+    return tuple(order[k:] + order[:k])
+
+
+def _rebalance(case: scheduling.Instance, current: Answer, step: int) -> Answer:
+    """Redistribute jobs across a bottleneck and a few light machines."""
+    load = _loads(case, current)
+    peak = max(load)
+    answer = list(current)
+    critical = [k for k, v in enumerate(load) if v == peak]
+    for start in range(0, min(12, len(critical)), 3):
+        peers = sorted((k for k, v in enumerate(load) if v < peak), key=load.__getitem__)
+        if not peers:
+            break
+        group = critical[start : start + 3]
+        group.extend(peers[: 4 - len(group)])
+        selected = [i for i, k in enumerate(answer) if k in group]
+        partial = scheduling.Instance(len(group), tuple(case.jobs[i] for i in selected))
+        local = tuple(group.index(answer[i]) for i in selected)
+        # Both probes start from the best verified incumbent so far.
+        best = _subset_fit(partial, local)
+        best = _subset_fit(partial, best, step)
+        for i, k in zip(selected, best, strict=True):
+            answer[i] = group[k]
+        for k, v in zip(group, _loads(partial, best), strict=True):
+            load[k] = v
+    return tuple(answer)
+
+
+def _balance(case: scheduling.Instance, current: Answer, edit: str, step: int) -> Answer:
+    p = case.jobs
+    answer = list(current)
+    load = _loads(case, current)
+    peak = max(load)
+    if peak == case.lower_bound:
+        return current
+    if edit == "rebalance":
+        return _rebalance(case, current, step)
+    # Tied critical machines may all need work before the makespan falls.
+    for src in [k for k, x in enumerate(load) if x == peak]:
+        jobs = [i for i, m in enumerate(answer) if m == src]
+        rest = [i for i, m in enumerate(answer) if m != src]
+        if not rest and case.machines == 1:
+            break
+        if edit == "redistribute":
+            # Use differencing to repack a bottleneck and up to two peers.
+            low = sorted((k for k in range(case.machines) if k != src), key=load.__getitem__)
+            group = [src, low[0]]
+            if len(low) > 1:
+                group.append(low[1 + (step - 1) % (len(low) - 1)])
+            selected = jobs + [j for j in rest if answer[j] in group]
+            trial = [0] * len(group)
+            choices = []
+            partial = scheduling.Instance(len(group), tuple(p[i] for i in selected))
+            for i, k in zip(selected, _difference(partial), strict=True):
+                trial[k] += p[i]
+                choices.append((i, group[k]))
+            if sorted(trial, reverse=True) < sorted((load[k] for k in group), reverse=True):
+                for i, k in choices:
+                    answer[i] = k
+                for k, t in zip(group, trial, strict=True):
+                    load[k] = t
+            continue
+        if edit == "move":
+            dst = min(range(len(load)), key=load.__getitem__)
+            partners = [(dst, None, 0)]
+        else:
+            partners = [(answer[j], j, p[j]) for j in rest]
+        best = 0
+        move = None
+        blocks = combinations(jobs, 2) if edit == "two_for_one" else ((i,) for i in jobs)
+        for block in blocks:
+            moved = sum(p[i] for i in block)
+            for dst, j, back in partners:
+                delta = moved - back
+                decrease = min(delta, load[src] - load[dst] - delta)
+                if decrease > best:
+                    best = decrease
+                    move = block, dst, j, delta
+        if move:
+            block, dst, j, delta = move
+            for i in block:
+                answer[i] = dst
+            if j is not None:
+                answer[j] = src
+            load[src] -= delta
+            load[dst] += delta
+    return tuple(answer)
+
+
+def _repack(case: knapsack.Bag, current: Answer, edit: str, step: int) -> Answer:
+    items = case.items
+    best = knapsack.value(case, current)
+    room = case.capacity - sum(items[i][0] for i in current)
+    chosen = set(current)
+    order = knapsack.by_density(case)
+    missing = [i for i in order if i not in chosen]
+    answer = current
+    if not missing:
+        return answer
+    if edit == "force":
+        # Probe a rotating block of forced starts. No rejected proposal is retained.
+        for k in range(min(4, len(missing))):
+            seed = missing[(4 * (step - 1) + k) % len(missing)]
+            total, choice = knapsack._fill(case, order, seed)
+            if total > best:
+                best, answer = total, choice
+        return answer
+    if edit == "refill":
+        # Keep all but one item. Rebuild the residual bag by descending value.
+        ranked = sorted(missing, key=lambda i: -items[i][1])
+        start = best
+        for drop in (None, *current):
+            w, v = (0, 0) if drop is None else items[drop]
+            free, total = room + w, start - v
+            taken = []
+            for i in ranked:
+                if items[i][0] <= free:
+                    taken.append(i)
+                    free -= items[i][0]
+                    total += items[i][1]
+            if total > best:
+                best = total
+                answer = tuple(i for i in current if i != drop) + tuple(taken)
+        return answer
+    # For each removal, find the highest-profit affordable insertion by a
+    # prefix maximum on the weight-sorted list of eligible item bundles.
+    options = [(items[i][0], items[i][1], (i,)) for i in missing]
+    if edit == "pair_in":
+        options.extend(
+            (items[i][0] + items[j][0], items[i][1] + items[j][1], (i, j))
+            for i, j in combinations(missing, 2)
+        )
+    options.sort()
+    weights = []
+    gains = []
+    for w, v, bundle in options:
+        if not gains or v > gains[-1][0]:
+            weights.append(w)
+            gains.append((v, bundle))
+    removal = [()] + [(i,) for i in current]
+    if edit == "pair_out":
+        removal.extend(combinations(current, 2))
+    start = best
+    for dropped in removal:
+        k = bisect_right(weights, room + sum(items[i][0] for i in dropped)) - 1
+        if k < 0:
+            continue
+        gain, add = gains[k]
+        total = start + gain - sum(items[i][1] for i in dropped)
+        if total > best:
+            best = total
+            answer = tuple(i for i in current if i not in dropped) + add
+    return answer
+
+
+def improve(case: Case, incumbent: Answer, edit: str, step: int) -> Answer:
+    # Validate using the same domain validators as edits(), without
+    # recomputing the recommendation order after a choice has been made.
+    if type(step) is not int or step < 1:
+        raise ValueError("step must be a positive integer")
+    if isinstance(case, scheduling.Instance):
+        if edit in ("move", "swap", "two_for_one", "redistribute", "rebalance"):
+            scheduling.makespan(case, incumbent)
+            return _balance(case, incumbent, edit, step)
+    elif isinstance(case, knapsack.Bag):
+        # Both packing functions start by checking the incumbent.
+        if edit == "exchange":
+            return knapsack.exchange(case, incumbent)
+        if edit in ("force", "refill", "pair_in", "pair_out"):
+            return _repack(case, incumbent, edit, step)
+    else:
+        raise TypeError("expected a scheduling.Instance or knapsack.Bag")
+    raise ValueError(f"unknown edit {edit!r}")

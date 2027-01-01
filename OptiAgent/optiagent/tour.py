@@ -1,0 +1,459 @@
+"""Symmetric traveling salesman. Tours start at 0 and omit the final return."""
+
+from dataclasses import dataclass
+from functools import cached_property
+from heapq import heapify, heappop
+from math import isqrt
+from random import Random
+
+Route = tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Tour:
+    distances: tuple[tuple[int, ...], ...]
+
+    def __post_init__(self) -> None:
+        d = self.distances
+        if type(d) is not tuple or not 3 <= len(d) <= 128:
+            raise ValueError("expected a tuple of 3 to 128 distance rows")
+        if any(type(row) is not tuple or len(row) != len(d) for row in d):
+            raise ValueError("distance matrix must be square with tuple rows")
+        for i, row in enumerate(d):
+            for j, cost in enumerate(row):
+                if type(cost) is not int or (cost != 0 if i == j else cost <= 0):
+                    raise ValueError("expected positive integer distances and a zero diagonal")
+                if j < i and cost != d[j][i]:
+                    raise ValueError("distances must be symmetric")
+
+    @cached_property
+    def _twice_bound(self) -> int:
+        """Keep half units until after computing the scale-independent features."""
+        d = self.distances
+        # Each city has degree two and every tour edge is counted twice.
+        pairs = [sum(sorted(row)[1:3]) for row in d]
+        # Deleting the depot and its two edges leaves a spanning path.
+        tree = 0
+        fringe = {i: d[1][i] for i in range(2, len(d))}
+        while fringe:
+            city = min(fringe, key=fringe.__getitem__)
+            tree += fringe.pop(city)
+            for j in fringe:
+                fringe[j] = min(fringe[j], d[city][j])
+        return max(sum(pairs), 2 * (tree + pairs[0]))
+
+    @property
+    def lower_bound(self) -> int:
+        """Combine a degree bound and the minimum 1-tree rooted at the depot."""
+        return (self._twice_bound + 1) // 2
+
+
+def length(case: Tour, solution: Route) -> int:
+    """Verify every city exactly once and charge the implicit return edge."""
+    n = len(case.distances)
+    if type(solution) is not tuple or len(solution) != n or solution[0] != 0:
+        raise ValueError("expected a tuple starting at 0 with one entry per city")
+    if any(type(i) is not int or i < 0 or i >= n for i in solution):
+        raise ValueError("invalid city index")
+    if len(set(solution)) != n:
+        raise ValueError("a city was visited more than once")
+    return sum(case.distances[solution[k - 1]][i] for k, i in enumerate(solution))
+
+
+def optimum(case: Tour) -> int:
+    """Held-Karp reference for small offline benchmarks only."""
+    d = case.distances
+    n = len(d)
+    if n > 14:
+        raise ValueError("exact tour scoring supports at most 14 cities")
+    # Bit zero denotes city 1. A state records the cheapest path from the depot
+    # through exactly the given subset, ending at the indicated city.
+    dp = {}
+    for mask in range(1, 1 << (n - 1)):
+        cities = [i for i in range(1, n) if mask & (1 << (i - 1))]
+        for i in cities:
+            rest = mask ^ (1 << (i - 1))
+            if not rest:
+                dp[mask, i] = d[0][i]
+            else:
+                dp[mask, i] = min(dp[rest, j] + d[j][i] for j in cities if j != i)
+    full = (1 << (n - 1)) - 1
+    return min(dp[full, i] + d[i][0] for i in range(1, n))
+
+
+def generate(seed: int, shift: bool = False) -> Tour:
+    """Sample uniform locations, or larger clustered networks with costly links."""
+    rng = Random(f"tour:{seed}:{int(shift)}")
+    n = rng.randint(10, 12) if shift else rng.randint(6, 10)
+    points = [divmod(v, 100) for v in rng.sample(range(10_000), n)]
+    if shift:
+        points = [(x // 4 + (i % 2) * 80, y // 3) for i, (x, y) in enumerate(points)]
+    d = [[0] * n for _ in range(n)]
+    for i, (x, y) in enumerate(points):
+        for j in range(i):
+            u, v = points[j]
+            cost = max(1, isqrt((x - u) ** 2 + (y - v) ** 2))
+            if shift and rng.randrange(5) == 0:
+                cost += rng.randint(15, 55)
+            d[i][j] = d[j][i] = cost
+    return Tour(tuple(tuple(row) for row in d))
+
+
+def feature_names(case: Tour) -> tuple[str, ...]:
+    return (
+        "size",
+        "mean_distance",
+        "nearest_mean",
+        "nearest_spread",
+        "second_neighbor_gap",
+        "depot_mean",
+        "tree_degree_bound",
+    )
+
+
+def features(case: Tour) -> tuple[float, ...]:
+    """Dimensionless descriptors available before constructing a tour."""
+    d = case.distances
+    n = len(d)
+    far = max(map(max, d))
+    neighbors = [sorted(row)[1:3] for row in d]
+    near = [a for a, _ in neighbors]
+    return (
+        n / (n + 8),
+        sum(map(sum, d)) / (n * (n - 1) * far),
+        sum(near) / (n * far),
+        (max(near) - min(near)) / far,
+        sum(b - a for a, b in neighbors) / (n * far),
+        sum(d[0]) / ((n - 1) * far),
+        case._twice_bound / (2 * n * far),
+    )
+
+
+def methods(case: Tour) -> tuple[str, ...]:
+    return ("nearest", "farthest_insert", "cheapest_insert", "savings")
+
+
+def _savings(case: Tour) -> Route:
+    """Join paths at their ends in order of savings over two depot trips."""
+    d = case.distances
+    paths = {v: [v] for v in range(1, len(d))}
+    pairs = sorted(
+        (d[i][j] - d[0][i] - d[0][j], i, j) for i in paths for j in range(i + 1, len(d))
+    )
+    for _, i, j in pairs:
+        # Endpoints map to the same path object. Internal vertices are absent.
+        if i not in paths or j not in paths or paths[i] is paths[j]:
+            continue
+        left, right = paths.pop(i), paths.pop(j)
+        if left[-1] != i:
+            left.reverse()
+        if right[0] != j:
+            right.reverse()
+        combined = left + right
+        if len(combined) == len(d) - 1:
+            return (0, *combined)
+        paths[combined[0]] = paths[combined[-1]] = combined
+    raise RuntimeError("failed to join a complete graph")
+
+
+def _cheapest_insert(d) -> Route:
+    """Reuse insertion costs on all gaps except the one just split."""
+    route = [0]
+    remaining = list(range(1, len(d)))
+    taken = [False] * len(d)
+
+    def gap(u, w):
+        entries = [(d[u][v] + d[v][w] - d[u][w], v) for v in remaining]
+        heapify(entries)
+        return entries
+
+    gaps = [gap(0, 0)]
+    while remaining:
+        best = None
+        # Scanning in route order resolves equal (cost, city) ties by the
+        # earliest current gap, even after previous insertions shifted it.
+        for k, entries in enumerate(gaps):
+            while taken[entries[0][1]]:
+                heappop(entries)
+            if best is None or entries[0] < best:
+                best, pos = entries[0], k
+        city = best[1]
+        taken[city] = True
+        remaining.remove(city)
+        if remaining:
+            u, w = route[pos], route[(pos + 1) % len(route)]
+            gaps[pos : pos + 1] = [gap(u, city), gap(city, w)]
+        route.insert(pos + 1, city)
+    return tuple(route)
+
+
+def construct(case: Tour, method: str) -> Route:
+    if method not in methods(case):
+        raise ValueError("unknown tour construction method")
+    if method == "savings":
+        return _polish(case.distances, _savings(case))
+    d = case.distances
+    if method == "cheapest_insert":
+        return _cheapest_insert(d)
+    remaining = list(range(1, len(d)))
+    route = [0]
+    if method == "farthest_insert":
+        nearest = list(d[0])
+    while remaining:
+        if method == "nearest":
+            city = min(remaining, key=d[route[-1]].__getitem__)
+            route.append(city)
+        else:
+            city = max(remaining, key=nearest.__getitem__)
+            distances = d[city]
+            for v in remaining:
+                if distances[v] < nearest[v]:
+                    nearest[v] = distances[v]
+            best = None
+            for k, u in enumerate(route):
+                w = route[k + 1] if k + 1 < len(route) else 0
+                cost = distances[u] + distances[w] - d[u][w]
+                if best is None or cost < best:
+                    gap, best = k, cost
+            route.insert(gap + 1, city)
+        remaining.remove(city)
+    return tuple(route)
+
+
+def _check_step(step: int) -> None:
+    if type(step) is not int or step <= 0:
+        raise ValueError("step must be a positive integer")
+
+
+def _pressure(case: Tour, route: Route) -> tuple[list[int], list[int], list[int]]:
+    """Rank edges by length and movable blocks by their bypass savings."""
+    d = case.distances
+    closed = route + (0,)
+    edges = [d[v][closed[i + 1]] for i, v in enumerate(route)]
+    one = [
+        edges[i - 1] + edges[i] - d[route[i - 1]][closed[i + 1]] for i in range(1, len(route))
+    ]
+    two = [
+        edges[i - 1] + edges[i + 1] - d[route[i - 1]][closed[i + 2]]
+        for i in range(1, len(route) - 1)
+    ]
+    return edges, one, two
+
+
+def edits(case: Tour, incumbent: Route, step: int) -> tuple[str, ...]:
+    """Recommend the type of local edit using the current route's bottlenecks."""
+    _check_step(step)
+    length(case, incumbent)
+    edges, one, two = _pressure(case, incumbent)
+    # Use excess above the average edge cost to prioritize conspicuous long
+    # links. Two comparably large detours are a stronger cue for a swap.
+    first, second = sorted(one, reverse=True)[:2]
+    n = len(edges)
+    weights = {
+        "two_opt": 6 * (n * max(edges) - sum(edges)),
+        "relocate": 3 * n * first,
+        "swap": 2 * n * (first + second),
+        "pair_move": 3 * n * max(two),
+    }
+    return tuple(sorted(weights, key=weights.__getitem__, reverse=True))
+
+
+def _focus(scores: list[int], step: int) -> list[int]:
+    ranked = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)
+    # Keep the worst bottleneck and rotate the next three search positions.
+    other = ranked[1:]
+    if len(other) <= 3:
+        return ranked
+    pos = ((step - 1) * 3) % len(other)
+    return ranked[:1] + (other[pos:] + other[:pos])[:3]
+
+
+def _two_opt(d, route: Route, step: int) -> Route:
+    """Reverse a segment. Only the two links at its ends can change cost."""
+    n = len(route)
+    path = route + (0,)
+    edges = [d[v][path[i + 1]] for i, v in enumerate(route)]
+    gain = 0
+    small = n <= 18
+    for i in range(n - 2) if small else _focus(edges, step):
+        a, b = path[i], path[i + 1]
+        for j in range(i + 2 if small else 0, n):
+            if i == j:
+                continue
+            saving = edges[i] + edges[j] - d[a][path[j]] - d[b][path[j + 1]]
+            if saving > gain:
+                gain = saving
+                start, stop = min(i, j) + 1, max(i, j) + 1
+    if not gain:
+        return route
+    return route[:start] + route[start:stop][::-1] + route[stop:]
+
+
+def _anchor(path: Route) -> Route:
+    k = path.index(0)
+    return path[k:] + path[:k]
+
+
+def _relocate(d, route: Route, step: int, widths: tuple[int, ...]) -> Route:
+    """Move a cyclic block to a different gap, optionally reversing its order."""
+    n = len(route)
+    path = route + route
+    gain = 0
+    for width in widths:
+        if width > n - 2:
+            continue
+        # Breaks can straddle the depot. Re-anchor only the selected tour.
+        starts = range(n)
+        if n > 18:
+            pressure = [
+                d[path[i - 1]][path[i]]
+                + d[path[i + width - 1]][path[i + width]]
+                - d[path[i - 1]][path[i + width]]
+                for i in range(n)
+            ]
+            starts = _focus(pressure, step)
+        for i in starts:
+            a, x = path[i - 1], path[i]
+            y, b = path[i + width - 1], path[i + width]
+            cut = d[a][x] + d[y][b]
+            saved = cut - d[a][b]
+            # The new a-b gap can only improve by reversing the block in place.
+            if width > 1 and cut - d[a][y] - d[x][b] > gain:
+                gain = cut - d[a][y] - d[x][b]
+                move = i, width, i + n, True
+            for k in range(i + width + 1, i + n):
+                u, v = path[k - 1], path[k]
+                credit = saved + d[u][v]
+                candidate = credit - d[u][x] - d[y][v]
+                if candidate > gain:
+                    gain = candidate
+                    move = i, width, k, False
+                if width > 1:
+                    candidate = credit - d[u][y] - d[x][v]
+                    if candidate > gain:
+                        gain = candidate
+                        move = i, width, k, True
+    if not gain:
+        return route
+    i, width, k, reverse = move
+    block = path[i : i + width]
+    if reverse:
+        block = block[::-1]
+    return _anchor(path[i + width : k] + block + path[k : i + n])
+
+
+def _swap(d, route: Route, step: int) -> Route:
+    """Exchange two stops, counting their shared edge only once if adjacent."""
+    n = len(route)
+    path = route + (0,)
+    gain = 0
+    indices = range(1, n)
+    if n > 18:
+        pressure = [
+            d[path[i - 1]][path[i]] + d[path[i]][path[i + 1]] - d[path[i - 1]][path[i + 1]]
+            for i in range(1, n)
+        ]
+        indices = [k + 1 for k in _focus(pressure, step)]
+    for i in indices:
+        a, x, b = path[i - 1], path[i], path[i + 1]
+        for j in range(i + 1 if n <= 18 else 1, n):
+            if i == j:
+                continue
+            u, y, v = path[j - 1], path[j], path[j + 1]
+            if b == y:
+                delta = d[a][x] + d[y][v] - d[a][y] - d[x][v]
+            elif a == y:
+                delta = d[u][y] + d[x][b] - d[u][x] - d[y][b]
+            else:
+                delta = (
+                    d[a][x]
+                    + d[x][b]
+                    + d[u][y]
+                    + d[y][v]
+                    - d[a][y]
+                    - d[y][b]
+                    - d[u][x]
+                    - d[x][v]
+                )
+            if delta > gain:
+                gain = delta
+                winner = i, j
+    if not gain:
+        return route
+    i, j = winner
+    moved = list(route)
+    moved[i], moved[j] = moved[j], moved[i]
+    return tuple(moved)
+
+
+def _two_gaps(d, ring, city):
+    """Find the two cheapest distinct gaps for inserting one stop in a cycle."""
+    best = second = (float("inf"), -1)
+    for k, b in enumerate(ring):
+        a = ring[k - 1]
+        cost = d[a][city] + d[city][b] - d[a][b]
+        if cost < best[0]:
+            best, second = (cost, k), best
+        elif cost < second[0]:
+            second = cost, k
+    return best, second
+
+
+def _bridge(d, route: Route, step: int) -> Route:
+    """Detach both ends of a costly edge and reinsert them independently."""
+    n = len(route)
+    if n < 5:
+        return route
+    path = route + route
+    edges = [d[v][path[i + 1]] for i, v in enumerate(route)]
+    gain = 0
+    for i in _focus(edges, step):
+        x, y = path[i], path[i + 1]
+        ring = path[i + 2 : i + n]
+        remove = edges[i - 1] + edges[i] + edges[(i + 1) % n] - d[ring[-1]][ring[0]]
+        # If both prefer the same gap, one takes its second best. Shared
+        # insertions are already covered by the contiguous block move.
+        gaps_x = _two_gaps(d, ring, x)
+        gaps_y = _two_gaps(d, ring, y)
+        for v, j in gaps_x:
+            for w, k in gaps_y:
+                if k != j and remove - v - w > gain:
+                    gain = remove - v - w
+                    placement = ring, j, x, k, y
+    if not gain:
+        return route
+    ring, j, x, k, y = placement
+    if k < j:
+        x, y = y, x
+        j, k = k, j
+    return _anchor(ring[:j] + (x,) + ring[j:k] + (y,) + ring[k:])
+
+
+def _polish(d, route, step=1):
+    for offset in range(4):
+        changed = _two_opt(d, route, step + offset)
+        if changed is route:
+            changed = _relocate(d, route, step + offset, (1,))
+        if changed is route:
+            break
+        route = changed
+    return route
+
+
+def improve(case: Tour, incumbent: Route, edit: str, step: int) -> Route:
+    """Bound the number of moves, validating the input once per repair."""
+    _check_step(step)
+    length(case, incumbent)
+    d = case.distances
+    if edit == "two_opt":
+        return _polish(d, incumbent, step)
+    if edit == "swap":
+        candidate = _swap(d, incumbent, step)
+    elif edit == "relocate":
+        candidate = _relocate(d, incumbent, step, (1,))
+    elif edit == "pair_move":
+        candidate = _relocate(d, incumbent, step, (2, 3))
+        return _bridge(d, _two_opt(d, candidate, step), step)
+    else:
+        raise ValueError("unknown tour edit")
+    return _two_opt(d, candidate, step)

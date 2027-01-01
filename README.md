@@ -2,6 +2,8 @@
 
 [中文说明](README.zh-CN.md) · [Experiment design](docs/experiment.md) · [Transfer protocol](docs/protocol.md) · [Test data](results/)
 
+**[OptiAgent v0.2.0](OptiAgent/)** runs a mixed batch of scheduling, knapsack and traveling salesman problems. It selects a starting algorithm, allocates further attempts and verifies each change. To watch it solve nine examples offline, run `cd OptiAgent` and then `python -B -m optiagent demo --trace`. Run the original experiments below from the repository root.
+
 **Ten scheduling tasks, fifteen attempts. Which task should get the next algorithm?**
 
 This offline Python project allocates a fixed number of trials or a wall-clock budget across ten tasks. It tests a candidate, validates its answers and keeps the best method for each task. Separate evaluators measure performance on unseen scheduling and 0/1 knapsack instances.

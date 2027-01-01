@@ -8,13 +8,13 @@ from math import log
 from statistics import fmean
 
 from . import learning
-from .allocation import digest
+from .allocation import base_allocator, digest
 from .domain import batch, family, signature
 from .evaluate import paired
 from .scenarios import scenario
 from .search import run
 
-GROUPS = ("balanced", "varied", "shifted", "single", "noisy")
+GROUPS = ("balanced", "varied", "shifted", "single", "noisy", "structured")
 BUDGETS = tuple(9 + x for x in learning.SLOTS)
 
 
@@ -30,13 +30,17 @@ def _trajectories(split, index, group):
 
 def propose(start, size, incumbent, rehearse, seen, previous_fit):
     """Previous mistakes come from fit data only. No measured check scores enter training."""
+    base = base_allocator()
+    seen.update(base["training_ids"])
     indices = list(range(start, start + 4 * size)) + list(rehearse)
     batches = []
     errors = []
     for i in indices:
-        paths = _trajectories("fit", i, "noisy" if i % 2 else "balanced")
+        paths = _trajectories(
+            "fit", i, ("balanced", "structured", "noisy", "structured")[i % 4]
+        )
         batches.append(paths)
-        errors.append(learning.misses(paths, incumbent))
+        errors.append(learning.misses(paths, incumbent or base))
     training_ids = [t.case_id for paths in batches for t in paths]
     # Prior fit batches may be intentionally reused, never a check or selection batch.
     _claim(training_ids, seen)
@@ -47,7 +51,9 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
     for horizon in (1, 3):
         for emphasis in (False, True):
             name = f"h{horizon}" + ("-hard" if emphasis else "")
-            candidates[name] = learning.fit(batches, horizon, hard if emphasis else ())
+            candidates[name] = learning.fit(
+                batches, horizon, hard if emphasis else (), base=base
+            )
     scores = {k: {} for k in candidates}
     attempts = sum(t.attempts for paths in batches for t in paths)
     train_attempts = attempts
@@ -118,7 +124,7 @@ def decision(evidence):
     """Screen challengers conservatively. A release still needs independent evaluation."""
     reasons = []
     for tag, row in evidence.items():
-        if tag in ("focus", "previous"):
+        if tag in ("focus", "previous", "base"):
             if row["interval"] is None or row["interval"][0] <= 0 or row["log_pct"] < 0.004:
                 reasons.append(f"{tag}/inconclusive")
             for field in ("groups", "families", "budgets"):
@@ -135,6 +141,7 @@ def decision(evidence):
 def challenge(start, size, candidate, incumbent, model, seen):
     """Verify one frozen candidate on fresh batches with no opportunity to refit."""
     policies = {"focus": ("focus", None), "recent": ("recent", None), "D": ("D", None)}
+    policies["base"] = ("learned", base_allocator())
     if incumbent:
         policies["previous"] = ("learned", incumbent)
     policies["candidate"] = ("learned", candidate)

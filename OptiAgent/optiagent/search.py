@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from heapq import heappop, heappush
 from time import perf_counter_ns
 
-from . import allocation, knapsack, tour
+from . import allocation, knapsack, structured, tour
 from .agents import STATIC, Council, Proposal, State
 from .domain import Task, better, bound, family, library, measure, signature
 from .model import predict
@@ -62,6 +62,7 @@ class Run:
                     "reached_bound": s.best == bound(s.case),
                     "exchange_complete": s.exchange_complete,
                     "branch_complete": s.branch_complete,
+                    "count_complete": s.count_complete,
                 }
                 for s in self.states
             ],
@@ -81,6 +82,7 @@ class Judge:
         obj = None
         complete = False
         stats = None
+        effort = None
         error = ""
         if action.edit:
             s.attempted_edits.add(action.operation)
@@ -89,7 +91,12 @@ class Judge:
         try:
             plan = action.program(s.program)
             api = library(s.case)
-            if action.edit:
+            if action.edit and action.operation in ("equal_load", "item_count"):
+                effort = structured.Effort()
+                candidate = api.improve(
+                    s.case, s.solution, action.operation, action.step, effort=effort
+                )
+            elif action.edit:
                 candidate = api.improve(s.case, s.solution, action.operation, action.step)
             elif action.operation == "branch" and isinstance(s.case, knapsack.Bag):
                 stats = knapsack.BranchStats()
@@ -97,6 +104,12 @@ class Judge:
             else:
                 candidate = api.construct(s.case, action.operation)
             obj = measure(s.case, candidate)
+            if effort is not None and action.operation == "item_count":
+                if (
+                    type(effort.upper) is not int
+                    or not max(obj, old) <= effort.upper <= s.limit
+                ):
+                    raise ValueError("Invalid packing bound")
             if better(s.case, obj, s.limit):
                 raise ValueError("Result violates a mathematical bound")
             verdict = "accepted" if old is None or better(s.case, obj, old) else "unchanged"
@@ -118,6 +131,13 @@ class Judge:
         if verdict in ("accepted", "unchanged"):
             if complete:
                 s.exchange_complete = True
+            if (
+                effort is not None
+                and action.operation == "item_count"
+                and effort.upper == obj
+                and obj >= old
+            ):
+                s.count_complete = True
             if (
                 stats is not None
                 and stats.complete
@@ -145,6 +165,16 @@ class Judge:
             "error": error,
             "solver_check_ns": end - start,
             **({"branches": stats.expanded} if stats is not None else {}),
+            **(
+                {"price_probes": effort.probes, "price_bound": effort.upper}
+                if effort is not None and action.operation == "item_count"
+                else {}
+            ),
+            **(
+                {"cover_nodes": effort.nodes}
+                if effort is not None and action.operation == "equal_load"
+                else {}
+            ),
         }
 
 

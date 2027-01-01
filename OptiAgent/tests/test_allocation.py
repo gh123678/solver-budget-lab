@@ -51,7 +51,7 @@ class AllocationTests(TestCase):
 
     def test_exact_prefix_simulation_matches_individual_runs(self):
         # Replay is permitted for offline development only.
-        for group in ("balanced", "varied", "shifted", "single", "noisy"):
+        for group in experiment.GROUPS:
             tasks = scenario("probe", 14, group)
             paths = tuple(learning.observe(t) for t in tasks)
             bound = learning.ceiling(paths)
@@ -168,7 +168,7 @@ class AllocationTests(TestCase):
         for invalid in (
             [True, 0.2, 0, 0],
             [1, 1, -0.1, 0.3],
-            [9, 1, 0, 0],
+            [len(al.FIELDS), 1, 0, 0],
             math.nan,
             math.inf,
             True,

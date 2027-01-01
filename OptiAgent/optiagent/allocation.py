@@ -15,7 +15,7 @@ from .domain import FAMILIES, family
 from .model import _unique_keys
 
 ALLOCATORS = ("gap", "recent", "focus", "learned")
-FIELDS = (
+CLASSIC_FIELDS = (
     "gap",
     "visits",
     "stalled",
@@ -26,6 +26,7 @@ FIELDS = (
     "structure_2",
     "structure_3",
 )
+FIELDS = (*CLASSIC_FIELDS, "specialist_ready")
 EDITS = {
     "schedule": ("rebalance", "move", "swap", "two_for_one", "redistribute"),
     "knapsack": ("exchange", "pair_in", "pair_out", "refill", "force"),
@@ -39,6 +40,10 @@ def next_action(s: State) -> Proposal | None:
         return None
     k = family(s.case)
     if s.program is not None:
+        if len(s.history) == 1 and k != "tour":
+            repair = s.specialist
+            if repair:
+                return Proposal("specialist", repair, True, 0.0, s.stale + 1)
         if (
             k == "tour"
             and len(s.solution) <= 18
@@ -88,7 +93,10 @@ def features(s: State, structure=True):
     else:
         n = len(s.case.items)
     core = (s.gap, visits, s.stale, last, total, n)
-    return core + _structure(s, k, n) if structure else core
+    if not structure:
+        return core
+    ready = visits == 1 and k != "tour" and s.specialist is not None
+    return core + _structure(s, k, n) + (int(ready),)
 
 
 def priority(mode, kind, x, policy=None):
@@ -124,7 +132,7 @@ def _valid_number(v):
     return type(v) in (int, float) and 0 <= v <= 1e10 and math.isfinite(v)
 
 
-def _check_node(node, level=0):
+def _check_node(node, width, level=0):
     if _valid_number(node) and node <= 100:
         return
     if (
@@ -132,12 +140,12 @@ def _check_node(node, level=0):
         or not isinstance(node, list)
         or len(node) != 4
         or type(node[0]) is not int
-        or not 0 <= node[0] < len(FIELDS)
+        or not 0 <= node[0] < width
         or not _valid_number(node[1])
     ):
         raise ValueError("Invalid allocator tree")
-    _check_node(node[2], level + 1)
-    _check_node(node[3], level + 1)
+    _check_node(node[2], width, level + 1)
+    _check_node(node[3], width, level + 1)
 
 
 def validate(policy):
@@ -145,7 +153,7 @@ def validate(policy):
         not isinstance(policy, dict)
         or policy.keys() != {"format", "fields", "depth", "horizon", "trees", "training_ids"}
         or policy["format"] != "optia-gain-1"
-        or policy["fields"] != list(FIELDS)
+        or policy["fields"] not in (list(CLASSIC_FIELDS), list(FIELDS))
         or type(policy["depth"]) is not int
         or not 1 <= policy["depth"] <= 32
         or type(policy["horizon"]) is not int
@@ -155,7 +163,7 @@ def validate(policy):
     ):
         raise ValueError("Invalid allocator schema")
     for tree in policy["trees"].values():
-        _check_node(tree)
+        _check_node(tree, len(policy["fields"]))
     ids = policy["training_ids"]
     if (
         not isinstance(ids, list)
@@ -174,6 +182,13 @@ def read_allocator(path=None):
     if len(raw) > 2_000_000:
         raise ValueError("Allocator exceeds 2 MB")
     return validate(json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_keys))
+
+
+@cache
+def base_allocator():
+    """Fixed general-purpose policy. New specialist experiments never overwrite it."""
+    with files(__package__).joinpath("base_allocator.json").open("rb") as stream:
+        return validate(json.loads(stream.read(), object_pairs_hook=_unique_keys))
 
 
 @cache

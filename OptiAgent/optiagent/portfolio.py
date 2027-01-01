@@ -4,7 +4,7 @@ from bisect import bisect_right
 from heapq import heappop, heappush
 from itertools import combinations
 
-from . import knapsack, scheduling
+from . import knapsack, scheduling, structured
 
 Case = scheduling.Instance | knapsack.Bag
 Answer = tuple[int, ...]
@@ -569,17 +569,20 @@ def _repack(case: knapsack.Bag, current: Answer, edit: str, step: int) -> Answer
     return answer
 
 
-def improve(case: Case, incumbent: Answer, edit: str, step: int) -> Answer:
+def improve(case: Case, incumbent: Answer, edit: str, step: int, *, effort=None) -> Answer:
     # Validate using the same domain validators as edits(), without
     # recomputing the recommendation order after a choice has been made.
     if type(step) is not int or step < 1:
         raise ValueError("step must be a positive integer")
     if isinstance(case, scheduling.Instance):
+        if edit == "equal_load":
+            return structured.equal_load(case, incumbent, effort)
         if edit in ("move", "swap", "two_for_one", "redistribute", "rebalance"):
             scheduling.makespan(case, incumbent)
             return _balance(case, incumbent, edit, step)
     elif isinstance(case, knapsack.Bag):
-        # Both packing functions start by checking the incumbent.
+        if edit == "item_count":
+            return structured.item_count(case, incumbent, effort)
         if edit == "exchange":
             return knapsack.exchange(case, incumbent)
         if edit in ("force", "refill", "pair_in", "pair_out"):

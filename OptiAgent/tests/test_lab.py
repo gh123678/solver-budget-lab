@@ -76,7 +76,7 @@ class LabTests(TestCase):
                 learning.Stream(
                     k,
                     al.digest([split, index, group, k]),
-                    ((0.25, 1, 0, 0.0, 0.0, 20, 0.1, 0.0, 0.0),),
+                    ((0.25, 1, 0, 0.0, 0.0, 20, 0.1, 0.0, 0.0, 0),),
                     (0.02,),
                     2,
                 )
@@ -90,7 +90,10 @@ class LabTests(TestCase):
         fit = {
             al.digest([s, i, g, k]) for s, i, g in events if s == "fit" for k in domain.FAMILIES
         }
-        self.assertEqual(set(result["policy"]["training_ids"]), fit)
+        self.assertEqual(
+            set(result["policy"]["training_ids"]),
+            fit | set(al.base_allocator()["training_ids"]),
+        )
         self.assertTrue(fit.isdisjoint(result["selected_ids"]))
         self.assertEqual(result["fit_attempts"], 49 * 3 * 2)
         with (

@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import experiment
-from .allocation import canonical, digest, validate
+from .allocation import base_allocator, canonical, digest, validate
 from .model import _unique_keys, read_model
 
 
@@ -29,6 +29,7 @@ def _revision():
         "scenarios",
         "scheduling",
         "search",
+        "structured",
         "tour",
     )
     return digest(
@@ -117,6 +118,7 @@ def learn(workspace: Path, through=1, size=72, series=0, progress=print):
         "size": size,
         "series": series,
         "legacy": digest(model),
+        "base": digest(base_allocator()),
         "budgets": list(experiment.BUDGETS),
     }
     _write(header, plan)

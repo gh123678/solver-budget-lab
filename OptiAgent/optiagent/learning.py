@@ -8,7 +8,7 @@ from statistics import fmean
 from time import perf_counter_ns
 
 from .agents import State
-from .allocation import FIELDS, features, next_action, priority, validate
+from .allocation import CLASSIC_FIELDS, FIELDS, features, next_action, priority, validate
 from .domain import FAMILIES, family, measure, signature
 from .search import Judge
 
@@ -122,31 +122,49 @@ def _tree(rows, depth=6, minimum=32):
     return [j, v, _tree(lo, depth - 1, minimum), _tree(hi, depth - 1, minimum)]
 
 
-def fit(batches, horizon=1, hard=()):
+def fit(batches, horizon=1, hard=(), *, base=None):
     """Only synthetic fit batches enter this function. Hard batches get triple weight."""
     if type(horizon) is not int or not 1 <= horizon <= DEPTH:
         raise ValueError("Invalid learning horizon")
     rows = {kind: [] for kind in FAMILIES}
-    ids = set()
+    if base is not None and (
+        validate(base)["fields"] != list(CLASSIC_FIELDS) or base["depth"] != DEPTH
+    ):
+        raise ValueError("Incompatible general-purpose allocator")
+    ids = set(base["training_ids"]) if base is not None else set()
     for i, batch in enumerate(batches):
         for t in batch:
             if t.case_id in ids:
                 raise ValueError("Duplicate training case")
             ids.add(t.case_id)
             for k, x in enumerate(t.observations):
+                if base is not None and (k != 0 or not x[-1]):
+                    continue
                 # Some useful repairs require first crossing an unproductive trial.
                 gain = target = 0.0
                 for j, value in enumerate(t.rewards[k : k + horizon], 1):
                     gain += value
                     target = max(target, gain / j)
                 rows[t.kind].append((x, target, 3 if i in hard else 1))
+
+    def tree(kind, values):
+        if base is None:
+            return _tree(values)
+        # Keep every other priority identical to the verified base. With too
+        # little support defer to it even on the new action.
+        previous = base["trees"][kind]
+        if len(values) < 32 or kind == "tour":
+            return previous
+        specialist = _tree(values, depth=4, minimum=24)
+        return [len(CLASSIC_FIELDS), 1, previous, specialist]
+
     return validate(
         {
             "format": "optia-gain-1",
             "fields": list(FIELDS),
             "depth": DEPTH,
             "horizon": horizon,
-            "trees": {kind: _tree(values) for kind, values in rows.items()},
+            "trees": {kind: tree(kind, values) for kind, values in rows.items()},
             "training_ids": sorted(ids),
         }
     )

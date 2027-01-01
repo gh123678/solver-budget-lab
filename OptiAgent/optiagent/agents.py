@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from math import sqrt
 
+from . import structured
 from .domain import Solution, Task, bound, family, library, quality
 from .model import Forecast
 
@@ -53,14 +54,19 @@ class State:
     exchange_complete: bool = False
     branch_complete: bool = False
     quick_route: bool = False
+    count_complete: bool = False
 
     @property
     def complete(self):
-        return self.exchange_complete or self.branch_complete
+        return self.exchange_complete or self.branch_complete or self.count_complete
 
     @property
     def case(self):
         return self.task.case
+
+    @cached_property
+    def specialist(self):
+        return structured.suitable(self.case)
 
     @cached_property
     def full_limit(self):

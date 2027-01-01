@@ -41,6 +41,44 @@ def _bag(r, variant, shift):
     return Bag(capacity, tuple(items))
 
 
+def _grouped_jobs(r, variant):
+    """Uniformly sized groups, plus near misses that need not admit an exact cover."""
+    m = r.randint(4, 14)
+    width = 3 if variant == 0 else 4
+    target = r.randint(180, 1800)
+    jobs = []
+    for _ in range(m):
+        if width == 3:
+            a, b = (r.randint(target * 27 // 100, target * 36 // 100) for _ in range(2))
+            jobs.extend((a, b, target - a - b))
+        else:
+            cuts = [0] + sorted(r.sample(range(1, target), 3)) + [target]
+            jobs.extend(y - x for x, y in zip(cuts, cuts[1:], strict=False))
+    r.shuffle(jobs)
+    if variant == 2:
+        donor = jobs.index(max(jobs))
+        jobs[donor] -= 1
+        jobs[(donor + 1) % len(jobs)] += 1
+    return Instance(m, tuple(jobs))
+
+
+def _grouped_bag(r, variant):
+    n = r.randint(24, 120)
+    minimum = r.randint(50, 300)
+    bonus = r.randint(0, 50)
+    items = []
+    for _ in range(n):
+        if variant < 2:
+            w = minimum + r.randint(0, minimum // (12 if variant == 0 else 5))
+            v = w + r.randint(-10, 10) if not variant else r.randint(minimum, 3 * minimum)
+        else:
+            w = r.randint(1, 300)
+            v = w + bonus
+        items.append((w, v))
+    cap = max(max(w for w, v in items), sum(w for w, v in items) * r.randint(8, 80) // 100)
+    return Bag(cap, tuple(items))
+
+
 def _tour(r, variant, shift, noisy=False):
     n = r.randint(18, 96) if not shift else r.randint(46, 128)
     if noisy:
@@ -88,7 +126,7 @@ def scenario(split: str, index: int, group="balanced"):
     """A namespace and index identify a batch, independently of request order."""
     if split not in {"fit", "select", "check", "probe"} or type(index) is not int or index < 0:
         raise ValueError("Invalid scenario seed")
-    if group not in {"balanced", "varied", "shifted", "single", "noisy"}:
+    if group not in {"balanced", "varied", "shifted", "single", "noisy", "structured"}:
         raise ValueError("Invalid scenario group")
     key = f"optia-allocation/1/{split}/{index}/{group}"
     tasks = []
@@ -103,6 +141,8 @@ def scenario(split: str, index: int, group="balanced"):
             variant = (j + index) % 3 if group != "varied" else r.randrange(3)
             if kind == "tour":
                 case = _tour(r, variant, group == "shifted", group == "noisy")
+            elif group == "structured":
+                case = (_grouped_jobs, _grouped_bag)[i](r, variant)
             else:
                 case = (_schedule, _bag)[i](r, variant, group == "shifted")
             tasks.append(Task(f"{kind}-{j + 1}", case))

@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from copy import deepcopy
 from math import log
 from statistics import fmean
 
-from . import learning, ranking
+from . import comparison, learning, ranking
 from .allocation import base_allocator, digest
 from .domain import batch, family, signature
 from .evaluate import paired
@@ -96,25 +95,70 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
     }
 
 
-def _prefixes(tasks, mode, model, allocator):
-    """Run the actual solver. Trial-only budgets give identical deterministic prefixes."""
+def _solve(tasks, mode, model, allocator):
+    """Direct solve and replay, independent of all comparison cursors."""
     answer = run(
-        deepcopy(tasks), model, mode=mode, allocator=allocator, budget=max(BUDGETS)
+        comparison.fresh(tasks), model, mode=mode, allocator=allocator, budget=max(BUDGETS)
     ).checked()
+    return [
+        comparison.Event(
+            row["task"],
+            row["operation"],
+            row["step"],
+            row["verdict"],
+            row["objective"],
+            row["best"],
+        )
+        for row in answer.trace
+    ]
+
+
+def _curve(tasks, events):
     current = {}
     rows = []
     j = 0
     for cap in BUDGETS:
-        while j < min(cap, len(answer.trace)):
-            step = answer.trace[j]
-            if step["verdict"] not in ("accepted", "unchanged"):
+        while j < min(cap, len(events)):
+            row = events[j]
+            if row.verdict not in ("accepted", "unchanged"):
                 raise ValueError("Invalid verification trial")
-            current[step["task"]] = step["best"]
+            current[row.task] = row.best
             j += 1
         if len(current) != len(tasks) or None in current.values():
             raise ValueError("Incomplete verification")
         rows.append([current[t.name] for t in tasks])
-    return rows, len(answer.trace)
+    return rows
+
+
+def _prefixes(tasks, mode, model, allocator):
+    events = _solve(tasks, mode, model, allocator)
+    return _curve(tasks, events), len(events)
+
+
+def _compare(tasks, policies, model):
+    # Run the challenger directly. For every batch, compare every paid
+    # decision against a separate replay under the same budget.
+    candidate = _solve(tasks, "learned", model, policies["candidate"][1])
+    outcomes = {"candidate": _curve(tasks, candidate)}
+    trials = len(candidate)
+    controls = 0
+    pool = comparison.Comparison(tasks)
+    for name, (mode, weights) in policies.items():
+        if name == "candidate":
+            continue
+        if mode == "D":
+            outcomes[name], used = _prefixes(tasks, mode, model, weights)
+        else:
+            events = pool.play(mode, weights, max(BUDGETS))
+            outcomes[name] = _curve(tasks, events)
+            used = len(events)
+            controls += used
+        trials += used
+    shared = controls - pool.executed
+    before = pool.executed
+    if pool.play("learned", policies["candidate"][1], max(BUDGETS)) != candidate:
+        raise ValueError("Replayed decisions differ from the independent candidate")
+    return outcomes, trials, shared, pool.executed - before
 
 
 def _summary(observations):
@@ -153,7 +197,7 @@ def challenge(start, size, candidate, incumbent, model, seen):
     policies["candidate"] = ("learned", candidate)
     columns = {key: defaultdict(list) for key in policies if key != "candidate"}
     check_ids = []
-    attempts = 0
+    attempts = reused = extra = 0
     frozen = digest(candidate)
     for group in (*GROUPS, "small"):
         for i in range(start, start + size):
@@ -166,10 +210,10 @@ def challenge(start, size, candidate, incumbent, model, seen):
             _claim(ids, seen)
             check_ids.extend(ids)
             kinds = [family(t.case) for t in tasks]
-            outcomes = {}
-            for name, (mode, weights) in policies.items():
-                outcomes[name], used = _prefixes(tasks, mode, model, weights)
-                attempts += used
+            outcomes, used, saved, audit = _compare(tasks, policies, model)
+            attempts += used
+            reused += saved
+            extra += audit
             for name, target in columns.items():
                 gains = []
                 for cap, trial, base in zip(
@@ -203,4 +247,7 @@ def challenge(start, size, candidate, incumbent, model, seen):
         "reasons": decision(evidence),
         "check_ids": check_ids,
         "check_attempts": attempts,
+        "reused_attempts": reused,
+        "audit_attempts": extra,
+        "executed_attempts": attempts - reused + extra,
     }

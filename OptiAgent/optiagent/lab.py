@@ -19,6 +19,7 @@ def _revision():
         "agents",
         "allocation",
         "cardinality",
+        "comparison",
         "domain",
         "experiment",
         "evaluate",

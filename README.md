@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md) · [Experiment design](docs/experiment.md) · [Transfer protocol](docs/protocol.md) · [Test data](results/)
 
-**[OptiAgent v0.13.0](OptiAgent/)** runs a mixed batch of scheduling, knapsack and traveling salesman problems. A local model learns which task is likely to benefit from another attempt. The learning loop compares alternatives on new batches and keeps each checkpoint for replay. Large routes use local cost patterns to choose and reconnect edges. Under a tight time limit, the solver reserves time for unvisited tasks and tries to shorten a few long edges. Knapsack exchanges use sorted weights to find a partner without storing every pair. To watch it solve nine examples offline, run `cd OptiAgent` and then `python -B -m optiagent demo --trace`. Run the original experiments below from the repository root.
+**[OptiAgent v0.14.0](OptiAgent/)** runs a mixed batch of scheduling, knapsack and traveling salesman problems. A local model learns which task is likely to benefit from another attempt. The learning loop compares alternatives on new batches and keeps each checkpoint for replay. Large routes use local cost patterns to choose and reconnect edges. In offline checks, control policies can share identical steps. Each challenger also runs independently, and the verifier compares its decisions one at a time. To watch it solve nine examples offline, run `cd OptiAgent` and then `python -B -m optiagent demo --trace`. Run the original experiments below from the repository root.
 
 **Ten scheduling tasks, fifteen attempts. Which task should get the next algorithm?**
 

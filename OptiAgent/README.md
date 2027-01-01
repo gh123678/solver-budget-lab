@@ -1,4 +1,4 @@
-# OptiAgent 0.13.0
+# OptiAgent 0.14.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -91,7 +91,7 @@ D 和旧配方仍可调用 `savings`。如果在新输入中把大地图换成�
 ### 本地继续训练
 
 ```bash
-python -B -m optiagent learn --workspace runs/learning-v13 --through 4 --size 160 --series 12 --start-allocator optiagent/base_allocator.json
+python -B -m optiagent learn --workspace runs/learning-v14 --through 4 --size 160 --series 12 --start-allocator optiagent/base_allocator.json
 ```
 
 以上命令从 0.11 版保留的分配策略开始，复现四轮不计时的候选筛选。限时调度使用当前批次内的耗时，不把计时噪声拿来训练分配模型。首次运行时，`--start-allocator` 指定的模型会保存在实验目录的 `initial.json`。候选未通过筛选时保留当前模型。续跑可以省略 `--start-allocator`，程序会读回保存的起点，并核对它是否与最初的设置一致。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
@@ -104,8 +104,27 @@ python -B -m optiagent learn --workspace runs/learning-v13 --through 4 --size 16
 每轮保留 `proposal.json`、`allocator.json` 和 `outcome.json`。运行结束时显示的路径指向选中模型。有候选落选时，最后一轮文件可能与选中模型不同。下列命令演示如何指定一个快照试跑。训练不会修改程序自带的模型，也不会启用定时任务或推送文件。
 
 ```bash
-python -B -m optiagent demo --allocator runs/learning-v13/initial.json --trace
+python -B -m optiagent demo --allocator runs/learning-v14/initial.json --trace
 ```
+
+### 离线验证如何减少重复计算
+
+两套分配策略都在同一道题上尝试第三步时，如果它们的前两步相同，第三步也按相同规则选择，就可以复用一次已经验算过的计算。每种策略仍单独扣掉一次尝试。
+
+[comparison.py](optiagent/comparison.py) 只在离线验证时为当前批次保存已执行的步骤。每种对照策略从第一步开始，分配器只接收该策略已经走到的那一步能看见的特征。选中哪道题，就只更新那道题的优先级。相同优先级先比较已用次数，再按输入顺序决定。每个不同的最终方案都会从头重放并验算。
+
+候选策略和 D 各自用原求解器独立运行。每批再用上述方法重放一次候选策略，逐步核对题目、操作、步骤参数、是否采纳、候选目标值和当前最好值。任一步不一致就停止验证。含时间限制的求解和 `bench` 基准测试仍然逐次独立运行。
+
+每轮 `outcome.json` 中的 `body` 区分验证阶段的四项计数。
+
+| 字段 | 含义 |
+| --- | --- |
+| `check_attempts` | 各策略按自身预算计入的尝试总数 |
+| `reused_attempts` | 因对照策略使用相同步骤而节省的执行次数 |
+| `audit_attempts` | 独立复核候选策略时额外执行的次数 |
+| `executed_attempts` | 实际执行的尝试数，等于第一项减第二项再加第三项 |
+
+这些数字记录求解尝试。训练、开发集筛选和最终方案验算另计。实际耗时还取决于操作类型和运行环境。
 
 ### 限时运行
 

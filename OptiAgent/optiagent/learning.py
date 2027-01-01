@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from heapq import heapify, heappop, heappush
 from math import log1p
 from statistics import fmean
 from time import perf_counter_ns
@@ -56,22 +57,25 @@ def observe(task, depth=DEPTH):
 
 def replay(batch, mode, policy=None, slots=SLOTS):
     """Prefix simulation for development, valid only without a wall-clock limit."""
-    pos = [0] * len(batch)
+
+    def key(i, position):
+        path = batch[i]
+        score = priority(mode, path.kind, path.observations[position], policy)
+        return -score, position, i
+
+    limit = max(slots)
+    # A choice advances only one task. The remaining priorities are unchanged
+    # until selected, with position and input order breaking ties.
+    queue = [key(i, 0) for i, path in enumerate(batch) if path.rewards and limit > 0]
+    heapify(queue)
     curve = [0.0]
-    for _ in range(max(slots)):
-        pick = max(
-            (
-                (priority(mode, t.kind, t.observations[pos[i]], policy), -pos[i], -i)
-                for i, t in enumerate(batch)
-                if pos[i] < len(t.rewards)
-            ),
-            default=None,
-        )
+    for step in range(limit):
         gain = 0.0
-        if pick:
-            i = -pick[2]
-            gain = batch[i].rewards[pos[i]]
-            pos[i] += 1
+        if queue:
+            _, pos, i = heappop(queue)
+            gain = batch[i].rewards[pos]
+            if pos + 1 < len(batch[i].rewards) and step + 1 < limit:
+                heappush(queue, key(i, pos + 1))
         curve.append(curve[-1] + gain)
     return tuple(curve[k] for k in slots)
 

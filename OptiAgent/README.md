@@ -1,4 +1,4 @@
-# OptiAgent 0.6.0
+# OptiAgent 0.7.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -31,29 +31,30 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 
 在四种分配策略下，若第一次结果还不能证明最优，符合条件的题可得到一次专门修复。它和其他操作一样占一次尝试。控制器只用题目参数判断适用性，等该题真正获得预算才执行修复。
 
-`base_allocator.json` 保存 0.5 版的通用分配策略。新模型只在符合专门修复条件的那次决策上重新估价。其他操作沿用原优先级。不同题仍然共用预算，某一道题优先级变高时，其他题得到的尝试次数可能会减少。
+`base_allocator.json` 保存 0.6 版的分配策略。新模型只在可进行成组交换的那次排程决策上重新估价。其他操作沿用原优先级。不同题仍然共用预算，某一道题优先级变高时，其他题得到的尝试次数可能会减少。
 
 - 排程的作业数是机器数的 3 倍或 4 倍、总工时允许均分时，`equal_load` 尝试把作业分成工时相同的三元组或四元组。搜索最多保留 1,200 个候选组，展开 60 个节点。没找到分组就沿用原方案，仍可继续试其他方法。
+- 排程不满足上述分组条件，且作业至少 16 件、机器至少 4 台、每台平均 2 到 5 件时，`group_swap` 会尝试在重负载和轻负载机器之间调换作业。一次修复最多做 32 轮，每轮最多检查 12 个机器对。每台可以交出一件作业，或在有 3 到 8 件作业时交出两件。轻负载一方也可以直接接收。每次选择使两台机器中较长工时下降最多的已检查交换。只有全局最长工时变短才更新方案。追踪中 `pair_checks` 和 `bundle_swaps` 分别列出检查的机器对数和实际交换次数。
 - 对重量接近或每件物品的价值与重量相差同一非负常数的背包，`item_count` 先求最多能装几件，再尝试这个件数及少一件的情况。每个件数最多做 8 次估价，必要时交换一件物品。追踪中用 `price_probes` 记录估价次数。
 - 要证明当前背包已经最优，还须考虑所有更少的件数。给每单位重量设一个非负价格，将物品价值减去重量乘价格，按差额从大到小取前若干项，再加回容量乘价格，就能得到固定件数的价值上界。计算“至多装这么多件”的上界时，负的差额按零计算。只有综合上界 `price_bound` 等于已验证的价值，才设置 `count_complete` 并省下后续预算。超时或被拒绝的结果不改变这个标志。
 
 ### 本地继续训练
 
 ```bash
-python -B -m optiagent learn --workspace runs/learning-v6 --through 4 --size 96 --series 5
+python -B -m optiagent learn --workspace runs/learning-v7 --through 4 --size 96 --series 6
 ```
 
 以上命令复现本版的四轮候选筛选。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
 
 1. **定位失误。** 在训练集上，每题构造一个解并最多再试 12 次。每一步都用求解时相同的验算器。用动态规划回看实际测过的步骤，在额外 3、6、12 次机会下找出可以改进最多的分配。这只衡量已测步骤中的机会损失。训练和回放消耗单独统计。
-2. **提出改进。** 根据训练中第一步专门修复的表现学习预期收益。每个题型至少有 32 条可用记录才允许调整原策略。比较向前看 1 步和 3 步的模型，以及是否给失误最大的四分之一训练批次三倍权重。下一轮可重用部分困难训练批次。开发集和验证集都不能加入训练。
-3. **筛选与验证。** 在六组开发题上，按相对 `focus` 的平均收益筛选，表现最差的组出现负收益时加上该负值。锁定一个候选后，在新的均衡、混合、分布变化、单题型、带噪声和含特殊结构的六组大题和独立小题上实际运行。大题按每批 9 题汇总方向统一的目标值对数比乘以 100，正数代表更好。按整批重采样，三个预算的分数先在批内取平均。
+2. **提出改进。** 从训练中的成组交换记录估计收益。有至少 32 条可用记录才允许调整该操作的优先级。比较向前看 1 步和 3 步的模型，以及是否给失误最大的四分之一训练批次三倍权重。下一轮可重用部分困难训练批次。开发集和验证集都不能加入训练。
+3. **筛选与验证。** 在七组开发题上，按相对 `focus` 的平均收益筛选，表现最差的组出现负收益时加上该负值。锁定一个候选后，在七组新题和独立小题上实际运行。七组新题分别覆盖均衡、混合、分布变化、单题型、带噪声、可尝试均分或按件数装包、每台机器只有少量作业的情形。大题按每批 9 题汇总方向统一的目标值对数比乘以 100，正数代表更好。按整批重采样，三个预算的分数先在批内取平均。
 4. **保留证据。** 对照 `focus`、固定的通用分配策略和已入选的上一版，候选的平均收益需达到 0.004，批次重采样区间下端需高于零。题组、题型或预算退步超过 0.03 时保留原版本。对任一对照，总体退步超过 0.01 或小题退步超过 0.015 也会拒绝。逐轮区间仅用于开发筛选，正式发布还需另做独立测试。
 
 每轮保留 `proposal.json`、`allocator.json` 和 `outcome.json`。运行结束时显示的路径指向选中模型。有候选落选时，最后一轮文件可能与选中模型不同。下列命令演示如何指定一个快照试跑。训练不会修改程序自带的模型，也不会启用定时任务或推送文件。
 
 ```bash
-python -B -m optiagent demo --allocator runs/learning-v6/round-0001/allocator.json --trace
+python -B -m optiagent demo --allocator runs/learning-v7/round-0001/allocator.json --trace
 ```
 
 ### 限时运行
@@ -98,8 +99,8 @@ python -B my_solver.py examples/batch.json
 
 ```bash
 python -B -m optiagent bench --split dev --batches 10 --budget 15
-python -B -m optiagent bench --split test --offset 304000 --batches 240 --budget 15 --out runs/test.json
-python -B -m optiagent bench --split shift --offset 304000 --batches 240 --budget 15 --out runs/shift.json
+python -B -m optiagent bench --split test --offset 331000 --batches 240 --budget 15 --out runs/test.json
+python -B -m optiagent bench --split shift --offset 331000 --batches 240 --budget 15 --out runs/shift.json
 python -B -m optiagent bench --split test --offset 800 --batches 100 --budget 150 --time-ms 3
 python -B -m optiagent train --count 1024 --out runs/policy.json
 python -B -m optiagent demo --policy runs/policy.json

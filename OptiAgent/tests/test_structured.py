@@ -160,7 +160,7 @@ class StructuredTests(TestCase):
 class SpecializationTests(TestCase):
     def test_legacy_features_and_new_tree_width_are_both_checked(self):
         old = allocation.base_allocator()
-        self.assertEqual(old["fields"], list(allocation.CLASSIC_FIELDS))
+        self.assertEqual(old["fields"], list(allocation.PRIOR_FIELDS))
         with self.assertRaises(ValueError):
             allocation.validate(
                 {**old, "trees": {**old["trees"], "tour": [len(old["fields"]), 1, 0, 0]}}
@@ -168,17 +168,17 @@ class SpecializationTests(TestCase):
         for output in ((0, 1, 0, 0, 0, 5, 1, 0, 0), (0.02, 1, 0, 0, 0, 28, 0, 1, 2)):
             for kind in old["trees"]:
                 self.assertEqual(
-                    allocation.priority("learned", kind, output, old),
-                    allocation.priority("learned", kind, output + (1,), old),
+                    allocation.priority("learned", kind, output + (0,), old),
+                    allocation.priority("learned", kind, output + (0, 1), old),
                 )
 
     def test_eligibility_feature_precedes_one_real_action(self):
         for task in (example(1, "schedule-2"), example(0, "knapsack-1")):
             state = solve(task, 1).states[0]
-            self.assertEqual(allocation.features(state)[-1], 1)
+            self.assertEqual(allocation.features(state)[-2:], (1, 0))
             self.assertEqual(allocation.next_action(state).operation, state.specialist)
             state = solve(task, 2).states[0]
-            self.assertEqual(allocation.features(state)[-1], 0)
+            self.assertEqual(allocation.features(state)[-2:], (0, 0))
             self.assertNotEqual(allocation.next_action(state).operation, state.specialist)
 
     def test_anchor_is_unchanged_outside_first_specialist_opportunity(self):
@@ -195,8 +195,8 @@ class SpecializationTests(TestCase):
                         k,
                         allocation.digest((k, i)),
                         (
-                            (0.1, 1, 0.0, 0.0, 0.0, 30, 1.0, 0.0, 0.0, int(k != "tour")),
-                            (0.1, 2, 1, 0.0, 0.0, 30, 1.0, 0.0, 0.0, 0),
+                            (0.1, 1, 0.0, 0.0, 0.0, 30, 1.0, 0.0, 0.0, 0, int(k == "schedule")),
+                            (0.1, 2, 1, 0.0, 0.0, 30, 1.0, 0.0, 0.0, 0, 0),
                         ),
                         (0.06, 0.11),
                         3,
@@ -207,11 +207,12 @@ class SpecializationTests(TestCase):
         self.assertEqual(allocation.digest(base), before)
         self.assertTrue(set(base["training_ids"]) < set(policy["training_ids"]))
         self.assertEqual(policy["trees"]["tour"], base["trees"]["tour"])
-        for kind in ("schedule", "knapsack"):
+        self.assertEqual(policy["trees"]["knapsack"], base["trees"]["knapsack"])
+        for kind in ("schedule",):
             self.assertEqual(policy["trees"][kind][2], base["trees"][kind])
             self.assertAlmostEqual(policy["trees"][kind][3], 0.06)
             for flag in (0, 1):
-                x = (0.11, 1, 0, 0.0, 0.0, 30, 1.0, 0.0, 0.0, flag)
+                x = (0.11, 1, 0, 0.0, 0.0, 30, 1.0, 0.0, 0.0, 0, flag)
                 f = allocation.priority("learned", kind, x, policy)
                 g = allocation.priority("learned", kind, x, base)
                 self.assertEqual(f == g, not flag)

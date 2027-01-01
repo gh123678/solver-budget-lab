@@ -14,7 +14,7 @@ from .evaluate import paired
 from .scenarios import scenario
 from .search import run
 
-GROUPS = ("balanced", "varied", "shifted", "single", "noisy", "structured")
+GROUPS = ("balanced", "varied", "shifted", "single", "noisy", "structured", "short_runs")
 BUDGETS = tuple(9 + x for x in learning.SLOTS)
 
 
@@ -37,7 +37,7 @@ def propose(start, size, incumbent, rehearse, seen, previous_fit):
     errors = []
     for i in indices:
         paths = _trajectories(
-            "fit", i, ("balanced", "structured", "noisy", "structured")[i % 4]
+            "fit", i, ("balanced", "short_runs", "noisy", "short_runs")[i % 4]
         )
         batches.append(paths)
         errors.append(learning.misses(paths, incumbent or base))

@@ -79,6 +79,20 @@ def _grouped_bag(r, variant):
     return Bag(cap, tuple(items))
 
 
+def _short_runs(r, variant):
+    """A few jobs per machine. No partition or target is supplied to the solver."""
+    m = r.randint(5, 32)
+    n = r.randint(2 * m, min(5 * m, 128))
+    duration = r.randint(120, 2400)
+    if variant == 0:
+        jobs = [r.randint(duration // 2, duration * 3 // 2) for _ in range(n)]
+    elif variant == 1:
+        jobs = [r.randint(duration - 70, duration + 70) for _ in range(n)]
+    else:
+        jobs = [r.randint(1, duration) + r.choice((0, 0, duration)) for _ in range(n)]
+    return Instance(m, tuple(jobs))
+
+
 def _tour(r, variant, shift, noisy=False):
     n = r.randint(18, 96) if not shift else r.randint(46, 128)
     if noisy:
@@ -126,7 +140,15 @@ def scenario(split: str, index: int, group="balanced"):
     """A namespace and index identify a batch, independently of request order."""
     if split not in {"fit", "select", "check", "probe"} or type(index) is not int or index < 0:
         raise ValueError("Invalid scenario seed")
-    if group not in {"balanced", "varied", "shifted", "single", "noisy", "structured"}:
+    if group not in {
+        "balanced",
+        "varied",
+        "shifted",
+        "single",
+        "noisy",
+        "structured",
+        "short_runs",
+    }:
         raise ValueError("Invalid scenario group")
     key = f"optia-allocation/1/{split}/{index}/{group}"
     tasks = []
@@ -141,6 +163,8 @@ def scenario(split: str, index: int, group="balanced"):
             variant = (j + index) % 3 if group != "varied" else r.randrange(3)
             if kind == "tour":
                 case = _tour(r, variant, group == "shifted", group == "noisy")
+            elif kind == "schedule" and group == "short_runs":
+                case = _short_runs(r, variant)
             elif group == "structured":
                 case = (_grouped_jobs, _grouped_bag)[i](r, variant)
             else:

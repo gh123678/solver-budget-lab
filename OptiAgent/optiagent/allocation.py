@@ -26,7 +26,8 @@ CLASSIC_FIELDS = (
     "structure_2",
     "structure_3",
 )
-FIELDS = (*CLASSIC_FIELDS, "specialist_ready")
+PRIOR_FIELDS = (*CLASSIC_FIELDS, "specialist_ready")
+FIELDS = (*PRIOR_FIELDS, "group_swap_ready")
 EDITS = {
     "schedule": ("rebalance", "move", "swap", "two_for_one", "redistribute"),
     "knapsack": ("exchange", "pair_in", "pair_out", "refill", "force"),
@@ -95,8 +96,12 @@ def features(s: State, structure=True):
     core = (s.gap, visits, s.stale, last, total, n)
     if not structure:
         return core
-    ready = visits == 1 and k != "tour" and s.specialist is not None
-    return core + _structure(s, k, n) + (int(ready),)
+    op = s.specialist if visits == 1 and k != "tour" else None
+    return (
+        core
+        + _structure(s, k, n)
+        + (int(op in ("item_count", "equal_load")), int(op == "group_swap"))
+    )
 
 
 def priority(mode, kind, x, policy=None):
@@ -153,7 +158,7 @@ def validate(policy):
         not isinstance(policy, dict)
         or policy.keys() != {"format", "fields", "depth", "horizon", "trees", "training_ids"}
         or policy["format"] != "optia-gain-1"
-        or policy["fields"] not in (list(CLASSIC_FIELDS), list(FIELDS))
+        or policy["fields"] not in (list(CLASSIC_FIELDS), list(PRIOR_FIELDS), list(FIELDS))
         or type(policy["depth"]) is not int
         or not 1 <= policy["depth"] <= 32
         or type(policy["horizon"]) is not int

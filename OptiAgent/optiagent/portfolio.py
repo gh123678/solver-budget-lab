@@ -575,6 +575,8 @@ def improve(case: Case, incumbent: Answer, edit: str, step: int, *, effort=None)
     if type(step) is not int or step < 1:
         raise ValueError("step must be a positive integer")
     if isinstance(case, scheduling.Instance):
+        if edit == "group_swap":
+            return structured.group_swap(case, incumbent, effort)
         if edit == "equal_load":
             return structured.equal_load(case, incumbent, effort)
         if edit in ("move", "swap", "two_for_one", "redistribute", "rebalance"):

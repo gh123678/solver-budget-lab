@@ -91,7 +91,7 @@ class Judge:
         try:
             plan = action.program(s.program)
             api = library(s.case)
-            if action.edit and action.operation in ("equal_load", "item_count"):
+            if action.edit and action.operation in ("equal_load", "item_count", "group_swap"):
                 effort = structured.Effort()
                 candidate = api.improve(
                     s.case, s.solution, action.operation, action.step, effort=effort
@@ -168,6 +168,11 @@ class Judge:
             **(
                 {"price_probes": effort.probes, "price_bound": effort.upper}
                 if effort is not None and action.operation == "item_count"
+                else {}
+            ),
+            **(
+                {"pair_checks": effort.pairs, "bundle_swaps": effort.swaps}
+                if effort is not None and action.operation == "group_swap"
                 else {}
             ),
             **(

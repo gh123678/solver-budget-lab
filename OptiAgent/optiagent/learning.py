@@ -8,7 +8,7 @@ from statistics import fmean
 from time import perf_counter_ns
 
 from .agents import State
-from .allocation import CLASSIC_FIELDS, FIELDS, features, next_action, priority, validate
+from .allocation import FIELDS, PRIOR_FIELDS, features, next_action, priority, validate
 from .domain import FAMILIES, family, measure, signature
 from .search import Judge
 
@@ -128,7 +128,7 @@ def fit(batches, horizon=1, hard=(), *, base=None):
         raise ValueError("Invalid learning horizon")
     rows = {kind: [] for kind in FAMILIES}
     if base is not None and (
-        validate(base)["fields"] != list(CLASSIC_FIELDS) or base["depth"] != DEPTH
+        validate(base)["fields"] != list(PRIOR_FIELDS) or base["depth"] != DEPTH
     ):
         raise ValueError("Incompatible general-purpose allocator")
     ids = set(base["training_ids"]) if base is not None else set()
@@ -153,10 +153,10 @@ def fit(batches, horizon=1, hard=(), *, base=None):
         # Keep every other priority identical to the verified base. With too
         # little support defer to it even on the new action.
         previous = base["trees"][kind]
-        if len(values) < 32 or kind == "tour":
+        if len(values) < 32 or kind != "schedule":
             return previous
         specialist = _tree(values, depth=4, minimum=24)
-        return [len(CLASSIC_FIELDS), 1, previous, specialist]
+        return [len(PRIOR_FIELDS), 1, previous, specialist]
 
     return validate(
         {

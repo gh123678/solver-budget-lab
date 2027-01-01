@@ -1,8 +1,8 @@
-"""Two bounded, paid repairs for recognizable scheduling and packing cases."""
+"""Bounded, paid repairs for recognizable scheduling and packing cases."""
 
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -11,6 +11,8 @@ from . import knapsack, scheduling
 
 @dataclass
 class Effort:
+    pairs: int = 0
+    swaps: int = 0
     nodes: int = 0
     probes: int = 0
     upper: int | None = None
@@ -18,6 +20,15 @@ class Effort:
 
 def suitable(case):
     """Cheap preconditions only. Choosing a repair never runs one."""
+    repair = _specialist(case)
+    if repair is None and isinstance(case, scheduling.Instance):
+        n, m = len(case.jobs), case.machines
+        if n >= 16 and m >= 4 and 2 * m <= n <= 5 * m:
+            return "group_swap"
+    return repair
+
+
+def _specialist(case):
     if isinstance(case, scheduling.Instance):
         n, m = len(case.jobs), case.machines
         if n not in (3 * m, 4 * m) or not 12 <= n <= 60:
@@ -116,6 +127,106 @@ def equal_load(case, incumbent, stats=None):
     if not solved:
         return incumbent
     return tuple(next(k for k, mask in enumerate(selection) if mask >> i & 1) for i in range(n))
+
+
+def _options(durations, group):
+    """Enumerate one or two jobs by index. The empty bundle allows a direct move."""
+    pairs = 2 < len(group) <= 8
+    choices = [(0, ())]
+    for pos, i in enumerate(group):
+        choices.append((durations[i], (i,)))
+        if pairs:
+            choices.extend((durations[i] + durations[j], (i, j)) for j in group[:pos])
+    choices.sort()
+    return choices, [v for v, _ in choices]
+
+
+def _nearest(weights, removed, difference):
+    """Choose the return weight nearest to removed - difference/2 using integers."""
+    i = bisect_left(weights, removed - difference // 2)
+    if i == len(weights) or (
+        i
+        and abs(2 * (removed - weights[i - 1]) - difference)
+        <= abs(2 * (removed - weights[i]) - difference)
+    ):
+        i -= 1
+    return i
+
+
+def group_swap(case, incumbent, stats=None):
+    """Descend by trading bundles between one heavy machine and a lighter one.
+
+    For a net transfer t from the heavier machine, its pair peak decreases
+    by min(t, difference - t). A strict pair improvement reduces the sum
+    of squared loads even if another machine still sets the global peak.
+    Only a lower global peak is submitted to the judge.
+    """
+    initial = scheduling.makespan(case, incumbent)
+    jobs, m = case.jobs, case.machines
+    target = case.lower_bound
+    if initial <= target or m < 2:
+        return incumbent
+    loads = [0] * m
+    parts = [[] for _ in loads]
+    for i, dest in enumerate(incumbent):
+        loads[dest] += jobs[i]
+        parts[dest].append(i)
+    cache = {}
+
+    def choices(k):
+        if k not in cache:
+            cache[k] = _options(jobs, parts[k])
+        return cache[k]
+
+    quiet = set()
+    for _ in range(32):
+        order = sorted(range(m), key=loads.__getitem__)
+        src = next((k for k in reversed(order) if k not in quiet), None)
+        if src is None or loads[src] <= target:
+            break
+        best = 0
+        leaving, _ = choices(src)
+        for dest in order[:12]:
+            delta = loads[src] - loads[dest]
+            half = delta // 2
+            if half <= best:
+                break
+            active, weights = choices(dest)
+            if stats is not None:
+                stats.pairs += 1
+            for w, out in leaving[1:]:
+                if w <= best:
+                    continue
+                v, take = active[_nearest(weights, w, delta)]
+                gain = min(w - v, delta - w + v)
+                if gain > best:
+                    best = gain
+                    winner = dest, out, take, w - v
+                    if best == half:
+                        break
+        if not best:
+            quiet.add(src)
+            if len(quiet) >= 6:
+                break
+            continue
+        dest, out, take, shift = winner
+        loads[src] -= shift
+        loads[dest] += shift
+        for pick, left, right in ((out, src, dest), (take, dest, src)):
+            for i in pick:
+                parts[left].remove(i)
+                parts[right].append(i)
+        quiet.clear()
+        del cache[dest], cache[src]
+        if stats is not None:
+            stats.swaps += 1
+    if max(loads) >= initial:
+        return incumbent
+    answer = [0] * len(jobs)
+    for k, group in enumerate(parts):
+        for i in group:
+            answer[i] = k
+    return tuple(answer)
 
 
 def _one_swap(items, light, cap, row, best):

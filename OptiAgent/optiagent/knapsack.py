@@ -5,6 +5,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from functools import cached_property
 from math import gcd
+from operator import itemgetter
 
 
 @dataclass(frozen=True)
@@ -70,12 +71,9 @@ def _density_order(items, *, reverse=True) -> list[int]:
     because their cross-product difference is a nonzero integer. Multiplying
     by W² and flooring therefore preserves both strict order and exact ties.
     """
-    scale = max(w for w, _ in items) ** 2
-    return sorted(
-        range(len(items)),
-        key=lambda i: (items[i][1] * scale) // items[i][0],
-        reverse=reverse,
-    )
+    scale = max(items)[0] ** 2
+    scores = [v * scale // w for w, v in items]
+    return sorted(range(len(items)), key=scores.__getitem__, reverse=reverse)
 
 
 def by_density(case: Bag) -> list[int]:
@@ -104,9 +102,9 @@ def in_order(case: Bag) -> tuple[int, ...]:
 
 
 def density(case: Bag) -> tuple[int, ...]:
-    total, greedy = _fill(case, by_density(case))
-    single = max(range(len(case.items)), key=lambda i: case.items[i][1])
-    return greedy if total >= case.items[single][1] else (single,)
+    total, greedy = _fill(case, case._order)
+    single = max(case.items, key=itemgetter(1))
+    return greedy if total >= single[1] else (case.items.index(single),)
 
 
 def multi_start(case: Bag) -> tuple[int, ...]:

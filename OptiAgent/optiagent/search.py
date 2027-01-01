@@ -130,7 +130,7 @@ class Judge:
                     )
                 )
             ):
-                progress = tour.Progress()
+                progress = tour.Progress(previous=s.checked_bridge)
                 if action.edit:
                     candidate = api.improve(
                         s.case, s.solution, action.operation, action.step, progress=progress
@@ -219,6 +219,7 @@ class Judge:
         if verdict == "accepted":
             s.best, s.program, s.solution = obj, plan, candidate
             s.load_proof = proof
+            s.checked_bridge = None
             s.attempted_edits.clear()
             if window is not None and window.exhausted:
                 s.attempted_edits.add("wide_exchange")
@@ -232,6 +233,10 @@ class Judge:
             "best": s.best,
         }
         if progress is not None and verdict in ("accepted", "unchanged"):
+            # A failed bridge check belongs only to this exact incumbent.
+            # Late, rejected and discarded candidates cannot install it.
+            if progress.bridge_stalled and candidate is s.solution:
+                s.checked_bridge = tour.CheckedBridge(s.case, candidate, progress.table)
             # Every deterministic controller must see the same continuation
             # point. Only the ranking policies need the remaining diagnostics.
             if verdict == "accepted" and progress.checked:
@@ -398,14 +403,17 @@ def run(
         if ranked and deadline is not None
         else None
     )
-    # Under time pressure use the embedded prior by itself. Feedback and
-    # the six small trees take time that may be needed for first attempts.
+    # The correction trees and their inputs take time that may be needed
+    # for first attempts. Drop them first, then avoid costly features too.
     feedback = (
         mode == "learned"
         and allocation.has_ranking(allocator)
         and (pace is None or pace.counts)
     )
     detailed = feedback and allocation.has_progress(allocator)
+    # On the shortest batch deadlines, compute only the inexpensive gap
+    # priority for lower-tier work. Rushed tours are still repaired first.
+    urgent = pace and pace.multiple and not pace.has_margin and mode == "learned"
     judge = Judge(feedback=feedback)
     coverage = _Coverage(states[:budget]) if mode == "D" and deadline is not None else None
     for _ in range(budget):
@@ -499,7 +507,9 @@ def run(
             if ranked:
                 if pace and s.quick_route and depth == 1:
                     # Rushed routes get one repair before lower priority edits.
-                    score = 2.0 + (0.5 if s.quick_route == "unit_edges" else s.gap)
+                    score = pacing.quick_priority(s)
+                elif urgent and s.best is not None:
+                    score = s.gap / (depth * depth * (1 + s.stale))
                 elif s.best is not None:
                     score = allocation.priority(
                         mode,

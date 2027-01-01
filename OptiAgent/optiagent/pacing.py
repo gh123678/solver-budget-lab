@@ -8,7 +8,7 @@ def hints(case):
     """Estimated first trial cost in ns, fast and standard, plus room for a repair."""
     if isinstance(case, tour.Tour):
         n = len(case.distances)
-        return (28_000 + 28 * n * n, 95_000 + 9450 * n + 170 * n * n, 55_000 + 3000 * n)
+        return (28_000 + 28 * n * n, 95_000 + 10_000 * n + 105 * n * n, 55_000 + 3000 * n)
     if isinstance(case, knapsack.Bag):
         n = len(case.items)
         return (18_000 + 550 * n, 61_000 + 1680 * n, 0)
@@ -52,6 +52,18 @@ def repair_ns(case, op):
     return 95_000 + 4600 * n
 
 
+# With a tight deadline, the same few reversal scans tend to help a
+# nearest-neighbor walk more than a route that has already had twelve
+# scans. These are queue priorities, not predicted objective values.
+_QUICK_PRIORITY = {"nearest": 2.75, "quick_turn": 2.5, "quick_path": 2.25, "fast_join": 2.0}
+
+
+def quick_priority(s):
+    if s.quick_route == "unit_edges" and s.program:
+        return _QUICK_PRIORITY.get(s.program.base, 2.0)
+    return 2.0 + s.gap
+
+
 class Pace:
     """Reserve fast starts and select one replayable operation at a time.
 
@@ -74,10 +86,14 @@ class Pace:
             states
         )
         self.multiple = len(states) > 1
-        # Allow a partial edge sort only when the batch appears to have
-        # headroom beyond the inexpensive first pass and some later repairs.
+        # Expensive scoring needs room for repairs after the fast starts.
+        # A partial edge sort can pay off earlier. Check its own cost and
+        # the time still reserved for later tasks again at dispatch.
         self.has_margin = (
             limit_ns is None or limit_ns >= self.fast + 55_000 * len(states) + 0.2 * self.polish
+        )
+        self.can_join = self.has_margin or (
+            self.multiple and limit_ns >= self.fast + 15_000 * len(states)
         )
         self.scale = 1.0
         self.samples = self.hint = self.blocked = 0
@@ -112,7 +128,10 @@ class Pace:
         if route:
             quick = quick or free < self.full + high
             # Hold the constructor and repair family fixed across later visits.
-            s.use_bridges = self.counts and not quick
+            s.use_bridges = not quick and (
+                self.counts
+                or (self.multiple and free > self.full + high + self.polish + 450_000)
+            )
             op = "nearest"
             if not quick:
                 self.polish = max(0, self.polish - spare)
@@ -122,7 +141,10 @@ class Pace:
                 n = len(case.distances)
                 scans = 20_000 + 1_500 * n
                 join = 44_000 + 2750 * n + 21 * n * n
-                if self.has_margin and free >= self.fast + join + min(230_000, self.polish):
+                keep = min(230_000, self.polish)
+                if self.multiple:
+                    keep = min(keep, 80_000 + 800 * n)
+                if self.can_join and free >= self.fast + join + keep:
                     op = "fast_join"
                     low = join
                 elif free >= self.fast + low + scans + min(200_000, self.polish):

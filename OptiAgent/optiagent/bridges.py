@@ -103,14 +103,17 @@ def exchange(case: Tour, route: Route) -> tuple[Route, int]:
                     if cutoff < half:
                         cutoff = half
                     for v in near[u]:
-                        cost = left[v]
-                        if cost >= cutoff:
-                            break
+                        # Most short links stay inside the segment.
+                        # Skipping them before checking the sorted cost
+                        # can delay the cutoff, never advance it.
                         end = pos[v]
                         if end <= i:
                             end += n
                         if end <= k:
                             continue
+                        cost = left[v]
+                        if cost >= cutoff:
+                            break
                         # The fourth cut may follow or precede v.
                         if end < stop:
                             saving = credit + edges[end] - cost - right[path[end + 1]]

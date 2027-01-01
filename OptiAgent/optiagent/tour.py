@@ -32,8 +32,19 @@ class Tour:
 
     @cached_property
     def _near(self):
-        cities = range(len(self.distances))
-        return tuple(tuple(sorted(cities, key=row.__getitem__)[1:11]) for row in self.distances)
+        d = self.distances
+        n = len(d)
+        cities = range(n)
+        if n >= 44:
+            # A sampled radius only selects rows for sorting. If ten
+            # neighbors fit, every excluded city is strictly farther.
+            # Handle dense ties cheaply with the ordinary full sort.
+            rows = [sorted(row) for row in d[:: n // 8]]
+            rank = 18 if n >= 88 else 16
+            cutoff = sorted(row[rank] for row in rows)[len(rows) // 2]
+            if 2 * sum(row[n // 2] <= cutoff for row in rows) < len(rows):
+                return _near_prefix(d, cutoff)
+        return tuple(tuple(sorted(cities, key=row.__getitem__)[1:11]) for row in d)
 
     @cached_property
     def _violations(self):
@@ -86,6 +97,27 @@ class Tour:
     def lower_bound(self) -> int:
         """Combine a degree bound and the minimum 1-tree rooted at the depot."""
         return (self._twice_bound + 1) // 2
+
+
+def _near_prefix(d, cutoff):
+    """Exact ten-neighbor index using one scan of the upper triangle."""
+    n = len(d)
+    candidates = [[] for _ in d]
+    rows = []
+    for i, row in enumerate(d):
+        current = candidates[i]
+        # Smaller indices have already been appended in increasing order.
+        # Appending larger ones in order keeps the full sort's tie break.
+        for j in range(i + 1, n):
+            if row[j] <= cutoff:
+                current.append(j)
+                candidates[j].append(i)
+        if len(current) >= 10:
+            current.sort(key=row.__getitem__)
+            rows.append(tuple(current[:10]))
+        else:
+            rows.append(tuple(sorted(range(n), key=row.__getitem__)[1:11]))
+    return tuple(rows)
 
 
 def _indexed_tree(d, near):
@@ -161,11 +193,18 @@ def length(case: Tour, solution: Route) -> int:
     n = len(case.distances)
     if type(solution) is not tuple or len(solution) != n or solution[0] != 0:
         raise ValueError("expected a tuple starting at 0 with one entry per city")
-    if any(type(i) is not int or i < 0 or i >= n for i in solution):
-        raise ValueError("invalid city index")
-    if len(set(solution)) != n:
-        raise ValueError("a city was visited more than once")
-    return sum(case.distances[solution[k - 1]][i] for k, i in enumerate(solution))
+    seen = [False] * n
+    d = case.distances
+    previous = total = 0
+    for city in solution:
+        if type(city) is not int or city < 0 or city >= n:
+            raise ValueError("invalid city index")
+        if seen[city]:
+            raise ValueError("a city was visited more than once")
+        seen[city] = True
+        total += d[previous][city]
+        previous = city
+    return total + d[previous][0]
 
 
 def optimum(case: Tour) -> int:
@@ -320,12 +359,14 @@ def _savings(case: Tour) -> Route:
     """Join path endpoints in order of estimated savings, forbidding early cycles."""
     d = case.distances
     compact = len(d) <= 18
-    paths = {v: [v] for v in range(int(compact), len(d))}
+    paths = [[v] for v in range(len(d))]
     credit = d[0] if compact else _link_credits(case)
     pairs = [
-        (d[i][j] - credit[i] - credit[j], i, j) for i in paths for j in range(i + 1, len(d))
+        (d[i][j] - credit[i] - credit[j], i, j)
+        for i in range(int(compact), len(d))
+        for j in range(i + 1, len(d))
     ]
-    path = _join(paths, pairs, len(paths))
+    path = _join(paths, pairs, len(d) - int(compact))
     if path is None:
         raise RuntimeError("failed to join a complete graph")
     return (0, *path) if compact else _anchor(path)
@@ -336,10 +377,14 @@ def _join(paths, pairs, size: int) -> Route | None:
     # Stable sorting preserves the generation order for equal gains.
     pairs.sort(key=itemgetter(0))
     for _, i, j in pairs:
-        # Endpoints map to the same path object. Internal vertices are absent.
-        if i not in paths or j not in paths or paths[i] is paths[j]:
+        # Endpoints share a path object. A closed position has no path.
+        left = paths[i]
+        if left is None:
             continue
-        left, right = paths.pop(i), paths.pop(j)
+        right = paths[j]
+        if right is None or left is right:
+            continue
+        paths[i] = paths[j] = None
         if left[-1] != i:
             left.reverse()
         if right[0] != j:
@@ -364,7 +409,8 @@ def _path_prices(case: Tour) -> list[int]:
     for _ in range(2):
         updated = []
         for row, ids in zip(d, near, strict=True):
-            ordered = sorted(row[j] - prices[j] for j in ids)
+            ordered = [row[j] - prices[j] for j in ids]
+            ordered.sort()
             updated.append((ordered[1] + ordered[2]) // 2)
         prices = updated
     return prices
@@ -374,7 +420,7 @@ def _priced_path(case: Tour, prices: list[int]) -> Route:
     """Match a full stable savings sort while dropping edges that can no longer fit."""
     d = case.distances
     n = len(d)
-    paths = {i: [i] for i in range(n)}
+    paths = [[i] for i in range(n)]
     # Take a cheap prefix of the global ordering. Changing this threshold
     # can only change work. It includes every edge tied at the cutoff.
     hints = sorted(d[i][ids[1]] - 2 * prices[i] for i, ids in enumerate(case._near))
@@ -390,7 +436,7 @@ def _priced_path(case: Tour, prices: list[int]) -> Route:
     if path is None:
         # Internal vertices can never be endpoints again. Already processed
         # edges between two live endpoints are on the same path forever.
-        nodes = sorted(paths)
+        nodes = [v for v, fragment in enumerate(paths) if fragment is not None]
         pairs = [
             (d[i][j] - prices[i] - prices[j], i, j)
             for p, i in enumerate(nodes)
@@ -433,6 +479,15 @@ def _cheapest_insert(d) -> Route:
     return tuple(route)
 
 
+@dataclass(frozen=True, eq=False)
+class CheckedBridge:
+    """A paid bridge search found no improvement on this exact cycle."""
+
+    case: Tour
+    route: Route
+    table: tuple | None
+
+
 @dataclass
 class Progress:
     """Changes already completed inside one route operation."""
@@ -444,6 +499,8 @@ class Progress:
     bridge_stalled: bool = False
     polished: bool = False
     misses: int = 0
+    previous: CheckedBridge | None = None
+    table: tuple | None = None
 
 
 def _start_path(
@@ -499,6 +556,8 @@ def _start_path(
         progress.polished = bool(used) or out is not route
         progress.bridge_stalled = settled and out is route
         progress.checked = progress.misses if progress.bridge_stalled else 0
+        if progress.bridge_stalled:
+            progress.table = table
     return out
 
 
@@ -527,11 +586,11 @@ def _fast_join(d) -> Route:
     for row in costs:
         row.sort()
     credit = [(row[1] + row[2] + row[3]) // 3 if len(row) >= 4 else cutoff for row in costs]
-    paths = {v: [v] for v in range(n)}
+    paths = [[v] for v in range(n)]
     pairs = [(w - credit[i] - credit[j], i, j) for w, i, j in edges]
     path = _join(paths, pairs, n)
     if path is None:
-        nodes = sorted(paths)
+        nodes = [v for v, fragment in enumerate(paths) if fragment is not None]
         pairs = [
             (d[i][j] - credit[i] - credit[j], i, j)
             for k, i in enumerate(nodes)
@@ -874,24 +933,28 @@ def _bridge(d, route: Route, step: int) -> Route:
 
 def _cut_table(case: Tour, route: Route):
     """Reuse work on a route during a run of unsuccessful searches."""
+    # The half-costs of two endpoints never exceed their link cost,
+    # including on nonmetric integer inputs. Moving around the cycle lets
+    # us carry the incoming allowance into the next position.
     n = len(route)
     d, dist = case.distances, case._neighbors
     path = route + route
-    costs = [d[x][path[i + 1]] for i, x in enumerate(route)]
+    floor = case._half_cost
+    incoming = d[route[-1]][route[0]] - floor[route[-1]]
     pos = [0] * n
+    room = [0] * n
+    costs = [0] * n
+    excess = [0] * n
     for i, x in enumerate(route):
         pos[x] = i
-    excess = [2 * costs[i] - dist[x][1] - dist[path[i + 1]][1] for i, x in enumerate(route)]
+        y = path[i + 1]
+        w = d[x][y]
+        costs[i] = w
+        excess[i] = 2 * w - dist[x][1] - dist[y][1]
+        outgoing = w - floor[y]
+        room[i] = incoming if incoming > outgoing else outgoing
+        incoming = w - floor[x]
     ranked = sorted(range(n), key=excess.__getitem__, reverse=True)
-    # Each end of the last new edge must pay at least half its cheapest
-    # incident distance. The sum of the two floor halves never exceeds
-    # the actual edge cost, including for nonmetric integer distances.
-    floor = case._half_cost
-    room = []
-    for i in range(n):
-        a = costs[i - 1] - floor[route[i - 1]]
-        b = costs[i] - floor[path[i + 1]]
-        room.append(a if a > b else b)
     return path, costs + costs, pos, ranked, room + room
 
 
@@ -933,22 +996,37 @@ def _three_link_repair(
     gain = 0
     for i in pivots:
         x, a = path[i], path[i + 1]
-        if quick:
-            window = range(i + 2, i + n)
-            left = sorted(window, key=lambda z: d[x][path[z]])[:width]
-            ends = sorted(window, key=lambda z: d[a][path[z]])[:width]
-        else:
-            left = [(pos[u] - i) % n + i for u in near[x][:width] if u != a]
-            ends = [(pos[v] - i) % n + i for v in near[a][:width] if v != x]
+        dx, da = d[x], d[a]
         right = []
-        da, dx = d[a], d[x]
         ceiling = None
-        for q in ends:
-            dv = da[path[q]]
-            extra = (room[q] if room is not None else max(edges[q - 1], edges[q])) - dv
-            right.append((q, dv, extra))
-            if ceiling is None or extra > ceiling:
-                ceiling = extra
+        if quick:
+            # Sort by the distance at each offset, preserving cyclic
+            # position on ties without a separate key call for each city.
+            window = path[i + 2 : i + n]
+            lx = [dx[v] for v in window]
+            la = [da[v] for v in window]
+            ids = range(n - 2)
+            left = [t + i + 2 for t in sorted(ids, key=lx.__getitem__)[:width]]
+            for t in sorted(ids, key=la.__getitem__)[:width]:
+                q = t + i + 2
+                dv = la[t]
+                extra = max(edges[q - 1], edges[q]) - dv
+                right.append((q, dv, extra))
+                if ceiling is None or extra > ceiling:
+                    ceiling = extra
+        else:
+            left = [pos[u] if pos[u] > i else pos[u] + n for u in near[x][:width] if u != a]
+            for v in near[a][:width]:
+                if v == x:
+                    continue
+                q = pos[v]
+                if q < i:
+                    q += n
+                dv = da[v]
+                extra = room[q] - dv
+                right.append((q, dv, extra))
+                if ceiling is None or extra > ceiling:
+                    ceiling = extra
         if not right:
             continue
         removed = edges[i]
@@ -957,25 +1035,26 @@ def _three_link_repair(
             upper = credit + (room[p] if room is not None else max(edges[p - 1], edges[p]))
             if upper + ceiling <= gain:
                 continue
+            # The two cuts adjacent to p share their cost and their
+            # remaining endpoint with every choice of the third cut.
+            prev, nxt = d[path[p - 1]], d[path[p + 1]]
+            enter, leave = credit + edges[p - 1], credit + edges[p]
             for q, dv, extra in right:
                 if upper + extra <= gain:
                     continue
-                value = credit - dv
                 if p <= q:
                     if p < q:
-                        saving = value + edges[p] + edges[q] - d[path[p + 1]][path[q + 1]]
+                        saving = leave + edges[q] - dv - nxt[path[q + 1]]
                         if saving > gain:
                             gain, move = saving, (i, p, q, 0)
-                        saving = (
-                            value + edges[p - 1] + edges[q - 1] - d[path[p - 1]][path[q - 1]]
-                        )
+                        saving = enter + edges[q - 1] - dv - prev[path[q - 1]]
                         if saving > gain:
                             gain, move = saving, (i, p - 1, q - 1, 3)
-                    saving = value + edges[p - 1] + edges[q] - d[path[p - 1]][path[q + 1]]
+                    saving = enter + edges[q] - dv - prev[path[q + 1]]
                     if saving > gain:
                         gain, move = saving, (i, p - 1, q, 1)
                 else:
-                    saving = value + edges[q - 1] + edges[p] - d[path[q - 1]][path[p + 1]]
+                    saving = leave + edges[q - 1] - dv - nxt[path[q - 1]]
                     if saving > gain:
                         gain, move = saving, (i, q - 1, p, 2)
     if not gain:
@@ -1044,13 +1123,21 @@ def _cross_links(
     case: Tour, route: Route, step: int, progress: Progress | None, *, resume=False
 ) -> Route:
     """Try a bridge between two short three-cut searches. At most four changes."""
-    table = _cut_table(case, route)
+    previous = progress.previous if progress is not None else None
+    checked = previous is not None and previous.case is case and previous.route is route
+    table = (
+        previous.table if checked and previous.table is not None else _cut_table(case, route)
+    )
     # A resumed recipe advances the rotating pivots, keeping the eight
     # neighbors used in the previous pass. Record this choice for replay.
     first = _three_link_repair(
         case, route, step, table=table, width=8 if resume else 6, skip_first=resume
     )
-    middle, cuts = bridges.exchange(case, first)
+    # A replay has no previous check and evaluates the full recipe.
+    if checked and first is route:
+        middle, cuts = first, 0
+    else:
+        middle, cuts = bridges.exchange(case, first)
     if middle is route:
         second = _three_link_repair(
             case, middle, step + 1, width=8, table=table, skip_first=resume
@@ -1084,6 +1171,8 @@ def _cross_links(
         progress.misses = int(first is route)
         progress.polished = out is not second
         progress.bridge_stalled = out is middle and cuts == 0
+        if progress.bridge_stalled and out is route:
+            progress.table = table
         # After the route changed, we restarted at group one with
         # eight neighbors. Only this final failed scan carries over.
         progress.checked = int(out is middle and middle is not route)

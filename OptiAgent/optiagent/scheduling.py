@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
+from heapq import heapreplace
 from itertools import accumulate, combinations
 from typing import Callable
 
@@ -71,12 +72,15 @@ def makespan(case: Instance, assignment: Assignment) -> int:
 
 
 def _list_schedule(case: Instance, order: list[int]) -> Assignment:
-    loads = [0] * case.machines
-    assignment = [0] * len(case.jobs)
+    # The tuple order preserves the lowest-index tie break. Initially
+    # the queue is already sorted. No more than n machines can be used.
+    jobs = case.jobs
+    free = [(0, m) for m in range(min(case.machines, len(jobs)))]
+    assignment = [0] * len(jobs)
     for job in order:
-        machine = loads.index(min(loads))
+        load, machine = free[0]
         assignment[job] = machine
-        loads[machine] += case.jobs[job]
+        heapreplace(free, (load + jobs[job], machine))
     return tuple(assignment)
 
 
@@ -85,7 +89,7 @@ def in_order(case: Instance) -> Assignment:
 
 
 def longest_first(case: Instance) -> Assignment:
-    order = sorted(range(len(case.jobs)), key=lambda i: -case.jobs[i])
+    order = sorted(range(len(case.jobs)), key=case.jobs.__getitem__, reverse=True)
     return _list_schedule(case, order)
 
 

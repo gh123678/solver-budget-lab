@@ -1,4 +1,4 @@
-# OptiAgent 0.18.0
+# OptiAgent 0.19.0
 
 用有限的尝试次数，给多道组合优化题分配计算资源。支持同构机器排程、0/1 背包和对称旅行商三类结构化输入。程序能选算法、改进解、拒绝无效候选，并把通过复测的方法导出成 Python 代码。
 
@@ -27,7 +27,7 @@ python -B -m optiagent solve examples/batch.json --budget 7 --trace
 - 排程使用当前机器利用率、最短工时相对于平均工时的比值、工时的离散程度和达到最长工期的机器比例。背包使用剩余容量比例、最轻与最重物品的重量比，以及重量和价值减重量的不同取值各占多少。
 - [ranking.py](optiagent/ranking.py) 在离线训练中回放整批决策。每一步将当前得分最高的题与其他可选题逐一比较，按实际能获得的收益大小调整排序。每层只用做出当前选择前已经观察到的输入和已保存的基础分数。实际求解只查树，不会先试做其他题。
 
-`base_allocator.json` 保留 0.11 版的基础模型。`reference_allocator.json` 保存 0.17 版的排序策略。`allocator.json` 是本版选中的策略，每类题各有六棵修正树。在限时不足以覆盖估计的首轮成本和后续修复时，沿用基础分数。可用下列两条命令在同一批题上对比。模型切换只改变选择下一题的顺序。
+`base_allocator.json` 保留 0.11 版的基础模型。`reference_allocator.json` 保存 0.17 版的排序策略。`allocator.json` 沿用 0.18 版选中的策略，每类题各有六棵修正树。时间紧时可省略修正树，只用基础分数。如果连提取特征的时间也很紧，就按下文的限时规则安排重试。可用下列两条命令在同一批题上对比。模型切换只改变选择下一题的顺序。
 
 ```bash
 python -B -m optiagent demo --allocator optiagent/reference_allocator.json --trace
@@ -68,6 +68,12 @@ python -B -m unittest discover -s tests -p test_progress.py
 D 和旧配方仍可调用 `savings`。如果在新输入中把大地图换成不超过 18 座城市的小地图，导出的 `cross_path`、`spread_path`、`cross_links` 和 `resume_links` 会改用适合小地图的构造和修复方法。重放其他版本导出的程序时请使用相应版本。
 
 完整下界会计算一棵不含起点的最小生成树，再加上起点最便宜的两条边。如果已有近邻表，就从每个连通分量找出通往外部的最短边。表中找不到外部城市且未列出的边仍可能更短时，程序会补查整行。这样既能复用构造时的工作，也不会把近邻表截断造成的断连误判为更高的下界。没有近邻表时直接用 Prim 算法。可参考 [CMU 关于最小生成树的讲义](https://www.cs.cmu.edu/afs/cs/academic/class/15210-s15/www/lectures/mst-notes.pdf) 和[交叉验证用例](tests/test_tree_bound.py)。
+
+#### 怎样减少重复检查
+
+在 44 座城市及以上的地图上，程序可以用抽样估计一个距离阈值。每对城市的距离只需检查一次。若某个城市在阈值内至少有十个邻居，完整排序的前十个一定在其中。邻居不足时重新比较整行，等距时沿用城市编号顺序。抽样只影响查找速度。密集的等距图可以直接用完整排序。[对应测试](tests/test_fast_equivalence.py) 也检查了机器分配的平局和物品价值重量比相同时的次序。
+
+如果一次桥接搜索失败，后续调整也没改变路线，程序会把这次检查和当前路线一起保存。下次修复先试三边重连。只有题目、路线和这一步的结果都与之前相同时，才可以省掉重复的桥接搜索。后面的重连依旧执行，整次修复照常计入预算。超时或失败的候选不能更新这条记录。导出的程序从头重放每一步，独立复核最终答案。参见[重复检查测试](tests/test_bridge_memory.py)。
 
 ### 排程里怎样提前确认最优
 
@@ -137,7 +143,7 @@ python -B -m unittest discover -s tests -p "test_repack.py" -v
 ### 本地继续训练
 
 ```bash
-python -B -m optiagent learn --workspace runs/learning-v18 --through 4 --size 192 --series 19 --start-allocator optiagent/reference_allocator.json
+python -B -m optiagent learn --workspace runs/learning-v19 --through 4 --size 192 --series 19 --start-allocator optiagent/reference_allocator.json
 ```
 
 以上命令从 0.17 版的排序策略出发，复现本版的四轮筛选。每轮用 768 批新题训练候选，用另外 768 批题选择候选，最后在 1,536 批新题和 192 批小题上验证。限时调度使用当前批次内的耗时，不把计时噪声拿来训练分配模型。首次运行时，`--start-allocator` 指定的模型会保存在实验目录的 `initial.json`。候选未通过筛选时保留当前模型。续跑可以省略 `--start-allocator`，程序会读回保存的起点，并核对它是否与最初的设置一致。它只生成合成题，运行到指定轮次就退出。将 `--through` 调至更高轮次即可续跑。重复相同命令会核验已完成的记录。需要快速试用时，在另一空目录使用 `--through 1 --size 12`。小样本可能不足以区分相近策略。其他设置相同且代码版本一致时可从已完成的阶段恢复。代码或配置变化时使用新目录，历史结果仍可查看。
@@ -150,7 +156,7 @@ python -B -m optiagent learn --workspace runs/learning-v18 --through 4 --size 19
 每轮保留 `proposal.json`、`allocator.json` 和 `outcome.json`。运行结束时显示的路径指向选中模型。有候选落选时，最后一轮文件可能与选中模型不同。下列命令演示如何指定一个快照试跑。训练不会修改程序自带的模型，也不会启用定时任务或推送文件。
 
 ```bash
-python -B -m optiagent demo --allocator runs/learning-v18/initial.json --trace
+python -B -m optiagent demo --allocator runs/learning-v19/initial.json --trace
 ```
 
 ### 离线验证如何减少重复计算
@@ -185,6 +191,10 @@ D 和四种分配策略都会给首轮预留时间。日志中的 `coverage` 表
 - 留出后面题目的首轮预算后，`quick_turn` 和 `quick_path` 会在一条最近邻路线上分别检查最多 3 条和 8 条长边。每次固定一条边，遍历其他边，选择能让路线缩短最多的翻转。找不到改进时换一条边。`edge_polish` 用同一方法修复已有路线。
 - 如果给整批预留时间后仍有余量，`fast_join` 会在抽取的若干行里找出到第八个近邻的距离，以其中位数作为短边上限。先按扣除端点估价后的费用排序并拼接短边，再连接剩余端点，最后检查最多 12 条长边。若短边数少于城市数或超过它的 10 倍，就改用 `quick_path`。[测试](tests/test_fast_join.py) 用完整排序复核了拼接结果。
 - 如果路线中超过八分之一的停靠点在跳过后反而让这一段距离增加超过 5%，时间允许时会优先用 `pivot_polish`。它每次只取一条长边，借助两个端点附近的城市尝试三边重连。修复操作最多检查 8 次。计划保存了实际选择的操作和次数，换机器重放时不需要读时钟。旧的 `short_polish` 计划也可重放。
+
+假设两道题都用了快速起步方案，剩余时间只够再修一次。一道只走了最近邻，另一道用短边拼接后已检查过最多 12 条长边。程序优先修第一道。在批量使用 `unit_edges` 的路线中，首次修复依次优先考虑 `nearest`、`quick_turn`、`quick_path`、`fast_join`。这是对后续改进机会的估计。每次是否启动修复，还要看当时的剩余时间。
+
+多题限时下，如果预计首轮后余量很少，`learned` 给其余候选按「当前相对差距 ÷ 尝试次数的平方 ÷（1 + 连续失败次数）」排序，省去结构特征的计算。只有已完成的尝试能影响这些估计。单题限时仍使用原来的出边下界。参见[调度测试](tests/test_urgency.py)。
 
 选择方法时需要考虑剩余时间和当前解的质量。相关背景见 [Hansen 与 Zilberstein 对随时可停算法的研究](https://www.cs.cmu.edu/~eugene/refs/f-thesis/Hansen-zilberstein-01.pdf) 以及[不同时间预算下的算法选择](https://adbjesus.com/publications/jesus2020algorithm.pdf)。这里采用实测耗时和简单阈值，阈值只作估计。
 

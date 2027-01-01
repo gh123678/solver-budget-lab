@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from math import sqrt
 
-from . import capacity, scheduling, structured
+from . import capacity, scheduling, structured, tour
 from .domain import Solution, Task, bound, family, library, quality
 from .model import Forecast
 
@@ -58,6 +58,7 @@ class State:
     use_counts: bool = False
     use_bridges: bool = True
     load_proof: capacity.Shortfall | None = None
+    checked_bridge: tour.CheckedBridge | None = field(default=None, repr=False, compare=False)
 
     @property
     def complete(self):

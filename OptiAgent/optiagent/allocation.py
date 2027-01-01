@@ -10,6 +10,7 @@ from importlib.resources import files
 from pathlib import Path
 from re import fullmatch
 
+from . import cardinality
 from .agents import STATIC, Proposal, State
 from .domain import FAMILIES, family
 from .model import _unique_keys
@@ -36,6 +37,17 @@ EDITS = {
 }
 
 
+def _balance_ready(s):
+    # Try once just after the first window. Repeating after an accepted
+    # change would revisit the same cardinality and supporting price.
+    return (
+        bool(s.history)
+        and s.history[-1].get("operation") == "wide_exchange"
+        and not any(row.get("operation") == "balanced_exchange" for row in s.history)
+        and cardinality.suitable(s.case)
+    )
+
+
 def next_action(s: State) -> Proposal | None:
     """Only the task order varies between allocators, never the available work."""
     if s.complete or (s.best is not None and s.best == s.limit):
@@ -53,6 +65,8 @@ def next_action(s: State) -> Proposal | None:
             and "farthest_insert" not in s.tried
         ):
             return Proposal("restart", "farthest_insert", False, 0.0)
+        if k == "knapsack" and _balance_ready(s):
+            return Proposal("refiner", "balanced_exchange", True, 0.0, s.stale + 1)
         for op in EDITS[k]:
             if op == "exchange" and len(s.case.items) >= 20:
                 op = "wide_exchange"
@@ -105,6 +119,7 @@ def features(s: State, structure=True):
         and len(s.case.items) >= 20
         and op is None
         and "wide_exchange" not in s.attempted_edits
+        and not _balance_ready(s)
     )
     return (
         core

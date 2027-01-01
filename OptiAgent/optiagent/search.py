@@ -92,7 +92,7 @@ class Judge:
         try:
             plan = action.program(s.program)
             api = library(s.case)
-            if action.edit and action.operation == "wide_exchange":
+            if action.edit and action.operation in ("wide_exchange", "balanced_exchange"):
                 window = packing.Effort()
                 candidate = api.improve(
                     s.case, s.solution, action.operation, action.step, effort=window

@@ -114,7 +114,8 @@ class PackingTests(TestCase):
                 self.assertIn("wide_exchange", export.render(run))
 
     def test_skip_repeat_is_local_to_the_same_window(self):
-        t = priced(5, "knapsack-3")
+        # Use a window that has no intervening equal-count repair.
+        t = priced(12, "knapsack-3")
         run = search.run((t,), None, mode="learned", budget=4).checked()
         self.assertTrue(run.trace[2]["same_window"])
         self.assertEqual(run.trace[2]["verdict"], "accepted")
